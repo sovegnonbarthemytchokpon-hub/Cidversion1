@@ -160,8 +160,17 @@
         });
         window.setInterval(() => checkForUpdate(registration, true), HOURLY_MS);
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') checkForUpdate(registration);
+          if (document.visibilityState === 'visible') {
+            checkForUpdate(registration);
+            activateWaiting(registration);
+          }
         });
+        // iOS / Android restore an installed app from memory (bfcache) without
+        // a new load: check for a release there too.
+        window.addEventListener('pageshow', (event) => {
+          if (event.persisted) checkForUpdate(registration, true);
+        });
+        window.addEventListener('focus', () => checkForUpdate(registration), { passive: true });
         scheduleWarmVisitedSections(2500);
         if (!window.__cidPwaReadyDispatched) {
           window.__cidPwaReadyDispatched = true;

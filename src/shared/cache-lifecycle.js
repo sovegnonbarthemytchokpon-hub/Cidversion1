@@ -8,15 +8,15 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v42-auto-update-offline-sections';
+  const APP_VERSION = 'v43-auto-update-clean-feed';
   const VERSION_KEY = 'cidmap:app-version';
-  // Must equal CACHE_NAME in /service-worker.js (cidmap-cache-v57-auto-update-offline-sections).
-  const CURRENT_SW_CACHE = 'cidmap-cache-v57-auto-update-offline-sections';
+  // Must equal CACHE_NAME in /service-worker.js (cidmap-cache-v58-auto-update-clean-feed).
+  const CURRENT_SW_CACHE = 'cidmap-cache-v58-auto-update-clean-feed';
   // Long-lived image cache owned by the worker (never holds code).
   const KEPT_CACHES = ['cidmap-images-v1'];
   // The only stylesheets the application document may load.
   const CURRENT_STYLESHEETS = {
-    '/src/styles/app.css': 'unified-v9-network-first'
+    '/src/styles/app.css': 'unified-v10-clean-feed'
   };
 
   const OLD_LOCAL_STORAGE = [
@@ -53,8 +53,8 @@
   // account and publication data must continue through their existing access
   // checks and local-first repositories.
   const STATIC_ASSETS = [
-    '/src/styles/app.css?v=unified-v9-network-first',
-    '/src/styles/auth-frame.css?v=unified-v1',
+    '/src/styles/app.css?v=unified-v10-clean-feed',
+    '/src/styles/auth-frame.css?v=unified-v2-clean',
     '/src/shared/images/squirrel-red-mask.png',
     '/src/shared/images/squirrel-croix-192.png',
     '/src/shared/images/squirrel-croix-512.png',

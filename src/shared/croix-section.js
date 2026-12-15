@@ -276,6 +276,8 @@ function applyCroixCommentsVisibility(post, enabled) {
   const commentAction = $('[data-croix-comment-toggle]', post);
   const panel = $('.cid-croix-comment-panel, .cid-croix-history-comments', post);
   if (summary) summary.hidden = !commentsEnabled;
+  const summaryRow = summary?.closest('.cid-fb-summary');
+  if (summaryRow) summaryRow.hidden = !commentsEnabled;
   if (separator) separator.hidden = !commentsEnabled;
   if (commentAction) commentAction.hidden = !commentsEnabled;
   if (panel && !commentsEnabled) panel.hidden = true;
@@ -428,8 +430,10 @@ function updateHistoryCard(card, row) {
   card.dataset.commentsEnabled = String(commentsEnabled);
   card.classList.toggle('is-comments-off', !commentsEnabled);
   applyCroixCommentsVisibility(card, commentsEnabled);
-  $('[data-croix-like-count]', card).textContent = '0';
-  $('[data-croix-share-count]', card).textContent = '0';
+  const likeActionCount = $('.cid-fb-like-action-count', card);
+  const shareActionCount = $('.cid-fb-share-action-count', card);
+  if (likeActionCount) likeActionCount.textContent = '0';
+  if (shareActionCount) shareActionCount.textContent = '0';
   $('[data-croix-like]', card).setAttribute('aria-pressed', 'false');
   $('[data-croix-like]', card).classList.remove('is-liked');
   const slot = $('.cid-croix-history-cross-slot', card);
@@ -602,20 +606,10 @@ function currentMarkup() {
         <div class="cid-fb-media cid-fb-cross-media">
           <div id="croixViewCurrentCross" class="cid-fb-cross-slot"></div>
         </div>
-        <div class="cid-fb-summary">
-          <span class="cid-fb-reactions">
-            <span class="cid-fb-reaction-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false"><path d="M7.5 10.5v10h-3a1.5 1.5 0 0 1-1.5-1.5v-7a1.5 1.5 0 0 1 1.5-1.5h3Zm2 10v-10l3.2-6.3a1.8 1.8 0 0 1 3.3.8v4h4.1a2 2 0 0 1 1.9 2.6l-1.8 6.8a2.7 2.7 0 0 1-2.6 2.1H9.5Z"/></svg>
-            </span>
-            <b data-croix-like-count>0</b>
-          </span>
-        <span>
+        <div class="cid-fb-summary"${commentsEnabled ? '' : ' hidden'}>
           <button type="button" class="cid-croix-comment-count-toggle" data-croix-comment-view${commentsEnabled ? '' : ' hidden'}>
             <b data-croix-comment-count>0</b> commentaire<span class="cid-croix-comment-count-plural">s</span>
           </button>
-          <span data-croix-comments-separator aria-hidden="true"${commentsEnabled ? '' : ' hidden'}>·</span>
-          <b data-croix-share-count>0</b> partages
-        </span>
         </div>
         <div class="cid-fb-comments cid-croix-comment-panel" hidden>
           <div class="cid-fb-comment-list cid-croix-comment-list" aria-live="polite"></div>

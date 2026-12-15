@@ -764,6 +764,35 @@ function historyCrossColor(info) {
   );
 }
 
+/*
+ * Card outline and « Voir plus » follow the dominant colour of the
+ * publication date. Light colours (Sunday gold) get a darker text tone so the
+ * inline link stays readable on the white card.
+ */
+function postAccent(info) {
+  const color = historyCrossColor(info);
+  const hex = String(color || '').replace('#', '');
+  let text = color;
+  if (/^[0-9a-f]{6}$/i.test(hex)) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    if (luminance > 0.62) {
+      const k = 0.55;
+      text = `rgb(${Math.round(r * k)}, ${Math.round(g * k)}, ${Math.round(b * k)})`;
+    }
+  }
+  return { color, text };
+}
+
+function applyPostAccent(post, info) {
+  if (!post) return;
+  const accent = postAccent(info);
+  post.style.setProperty('--cid-post-accent', accent.color);
+  post.style.setProperty('--cid-post-accent-text', accent.text);
+}
+
 function resetHistoryCrossInlineStyles(root) {
   if (!root) return;
   root.style.removeProperty('background');
@@ -1142,6 +1171,7 @@ function updatePostInPlace(post, publication, {
   post.classList.toggle('is-pinned', !historical);
   post.classList.toggle('is-historical', Boolean(historical));
   post.classList.toggle('is-history-start', Boolean(historyStart));
+  applyPostAccent(post, publication.info);
 
   const copy = $('.cid-fb-post-copy p strong', post);
   if (copy) copy.textContent = publication.copy;
@@ -1355,7 +1385,7 @@ function postMarkup({
   const publishedAt = publicationTimestamp(info?.programmeDate);
   const publishedAtIso = publishedAt?.toISOString() || '';
   return `
-    <article id="cid-post-${escapeHtml(postId)}" class="cid-fb-post${pinned ? ' is-pinned' : ''}${historical ? ' is-historical' : ''}${historyStart ? ' is-history-start' : ''}${commentsEnabled ? '' : ' is-comments-off'}" data-feed-order="${order}" data-history-day="${historyDay}" data-programme-date="${escapeHtml(info?.isoDateKey || '')}" data-post-type="${escapeHtml(type)}" data-post-id="${escapeHtml(postId)}" data-country="${escapeHtml(country)}" data-social-enabled="${socialEnabled ? 'true' : 'false'}" data-comments-open="false" data-share-open="false" data-comments-enabled="${commentsEnabled ? 'true' : 'false'}">
+    <article id="cid-post-${escapeHtml(postId)}" class="cid-fb-post${pinned ? ' is-pinned' : ''}${historical ? ' is-historical' : ''}${historyStart ? ' is-history-start' : ''}${commentsEnabled ? '' : ' is-comments-off'}" data-feed-order="${order}" data-history-day="${historyDay}" data-programme-date="${escapeHtml(info?.isoDateKey || '')}" data-post-type="${escapeHtml(type)}" data-post-id="${escapeHtml(postId)}" data-country="${escapeHtml(country)}" data-social-enabled="${socialEnabled ? 'true' : 'false'}" data-comments-open="false" data-share-open="false" data-comments-enabled="${commentsEnabled ? 'true' : 'false'}" style="--cid-post-accent:${escapeHtml(postAccent(info).color)};--cid-post-accent-text:${escapeHtml(postAccent(info).text)}">
       <header class="cid-fb-post-header">
         <div class="cid-fb-avatar">
           <img data-cid-brand-avatar src="${brandAvatar()}" alt="Photo de profil ${PAGE_NAME}">
@@ -1378,34 +1408,19 @@ function postMarkup({
         </div>
       </header>
       <div class="cid-fb-post-copy">
-        <p><strong>${escapeHtml(copy)}</strong></p>
-        ${action ? `
-          <button type="button" class="cid-fb-more-button" data-feed-action="${escapeHtml(action)}" aria-label="${escapeHtml(publicationMoreLabel(historical))}">
-            ${escapeHtml(publicationMoreLabel(historical))}
-          </button>
-        ` : ''}
+        <p><strong>${escapeHtml(copy)}</strong>${action ? ` <button type="button" class="cid-fb-more-button" data-feed-action="${escapeHtml(action)}" aria-label="${escapeHtml(publicationMoreLabel(historical))}">${escapeHtml(publicationMoreLabel(historical))}</button>` : ''}</p>
       </div>
       ${media}
       ${socialEnabled ? `
+      ${commentsEnabled ? `
       <div class="cid-fb-summary">
-        <span class="cid-fb-reactions">
-          <span class="cid-fb-reaction-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" focusable="false">
-              <path d="M7.5 10.5v10h-3a1.5 1.5 0 0 1-1.5-1.5v-7a1.5 1.5 0 0 1 1.5-1.5h3Zm2 10v-10l3.2-6.3a1.8 1.8 0 0 1 3.3.8v4h4.1a2 2 0 0 1 1.9 2.6l-1.8 6.8a2.7 2.7 0 0 1-2.6 2.1H9.5Z"/>
-            </svg>
-          </span>
-          <span class="cid-fb-like-count">${likes}</span>
-        </span>
-          <span class="cid-fb-summary-meta">
-          ${commentsEnabled ? `
+        <span class="cid-fb-summary-meta">
           <button type="button" class="cid-fb-comments-summary" aria-controls="cid-comments-sheet-root" aria-label="Voir ${commentsCount} commentaire${commentsCount === 1 ? '' : 's'}">
             <span class="cid-fb-comment-count">${commentsCount}</span>
             <span class="cid-fb-comment-label">commentaire${commentsCount === 1 ? '' : 's'}</span>
           </button>
-          <span data-comments-separator aria-hidden="true">·</span>` : ''}
-          ${shareEnabled ? `<span><span class="cid-fb-share-count">${shares}</span> partages</span>` : ''}
         </span>
-      </div>
+      </div>` : ''}
       ${shareEnabled ? `<div class="cid-fb-share-panel">
         <p class="cid-fb-share-title">Partager cette publication</p>
         <div class="cid-fb-share-options">
@@ -2979,7 +2994,7 @@ function wireFeed(feed) {
           return;
         }
         const previousLiked = likeButton.getAttribute('aria-pressed') === 'true';
-        const likeCount = $('.cid-fb-like-count', post);
+        const likeCount = $('.cid-fb-like-action-count', post) || $('.cid-fb-like-count', post);
         const previousLikes = Math.max(0, Number(likeCount?.textContent) || 0);
         // Give immediate feedback only after the session has been verified.
         const optimisticLiked = !previousLiked;

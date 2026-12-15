@@ -2,7 +2,7 @@
 // the byte change makes installed PWAs fetch, install and activate the new
 // worker, which then purges every older cidmap-cache-* entry.
 // Keep in sync with CURRENT_SW_CACHE in /src/shared/cache-lifecycle.js.
-const SW_VERSION = 'v57-auto-update-offline-sections';
+const SW_VERSION = 'v58-auto-update-clean-feed';
 const CACHE_NAME = `cidmap-cache-${SW_VERSION}`;
 const DOCUMENT_NETWORK_TIMEOUT_MS = 3500;
 const NETWORK_TIMEOUT_MS = 1400;
@@ -11,7 +11,11 @@ const NETWORK_TIMEOUT_MS = 1400;
 // the background (stale-while-revalidate): it is never downloaded again on
 // the critical path, and stays available offline.
 const CODE_NETWORK_TIMEOUT_MS = 3000;
-const APP_CSS = '/src/styles/app.css?v=unified-v9-network-first';
+// The install step runs in the background (the open app keeps working), so it
+// can afford to wait for the full stylesheet on a slow mobile network.
+const INSTALL_NETWORK_TIMEOUT_MS = 20000;
+const CODE_PATH = /\.(?:css|mjs|js|html?)$/i;
+const APP_CSS = '/src/styles/app.css?v=unified-v10-clean-feed';
 
 // The current shell, styles, fonts, and images are precached. The remaining
 // scripts are cached as they are requested and are also warmed here where
@@ -25,7 +29,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/fonts/audiowide-latin-ext.woff2',
   '/src/shared/fonts/noto-sans-latin.woff2',
   '/src/shared/fonts/noto-sans-latin-ext.woff2',
-  '/src/styles/auth-frame.css?v=unified-v1', '/src/auth/auth.html',
+  '/src/styles/auth-frame.css?v=unified-v2-clean', '/src/auth/auth.html',
   '/src/shared/images/squirrel-red-mask.png',
   '/src/shared/images/squirrel-croix-192.png',
   '/src/shared/images/squirrel-croix-512.png',
@@ -34,7 +38,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/images/app-icon-192.png',
   '/src/shared/images/app-icon-512.png',
   '/sfx/like-confirmation.wav', '/sfx/unlock-success.wav',
-  '/src/shared/cache-lifecycle.js?cache-lifecycle-v51',
+  '/src/shared/cache-lifecycle.js?cache-lifecycle-v52',
   '/src/shared/translation.js?language-session-v5',
   '/src/shared/persistent-cache.js?persistent-cache-v40',
   '/src/shared/component-runtime.js?component-runtime-v41-persistent-paint',
@@ -54,7 +58,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/splash-squirrel.js?squirrel-v4',
   '/src/croix/downloadCross.js', '/src/shared/security.js',
   '/src/auth/user-stats.js', '/src/auth/supabase-config.js',
-  '/src/shared/pwa-register.js?pwa-update-v4-warm-sections', '/src/services/supabaseClient.js',
+  '/src/shared/pwa-register.js?pwa-update-v5-auto-resume', '/src/services/supabaseClient.js',
   '/src/services/social-repository.js',
   '/src/services/subscription-union.js?subscription-union-v1',
   '/src/shared/programme-sync.js?programme-sync-v2-elapsed',
@@ -81,7 +85,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/view-transition.js', '/src/shared/dedicated-view-shell.js',
   '/src/shared/categories-view.js?navigation-v11-stable-rejected',
   '/src/shared/anticipation-view.js?anticipation-v14-offline',
-  '/src/shared/croix-section.js?history-local-first-v5',
+  '/src/shared/croix-section.js?history-local-first-v6-single-counter',
   '/src/shared/publication-history-view.js?publication-history-v12-uniform-mould',
   '/src/shared/affichageSecurise.js',
   '/src/tableaux/tableaux-view.js?tableaux-unified-v9-scroll-guard',
@@ -90,7 +94,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/modules/boules-rejetees/BoulesRejeteesView.js',
   '/src/modules/matrices-plurijetees/MatricesView.js',
   '/src/calculatrice/matrix-text-parser.js',
-  '/src/shared/facebook-feed.js?feed-date-archive-v4-offline-paint',
+  '/src/shared/facebook-feed.js?feed-v5-accent-inline-more',
   '/src/shared/smart-country-filter.js?stable-toggle-v2',
   '/src/shared/bootstrap.js?nav-shell-v24-route-fix',
   '/src/shared/isolated-components.js?isolated-components-v1',
@@ -278,7 +282,12 @@ async function seedFromPreviousCaches(cache, url) {
   if (response) return response;
   response = await matchAcrossCaches(request);
   // Query-string revisions can change while the pathname stays the same.
-  if (!response) response = await matchAcrossCaches(request, { ignoreSearch: true });
+  // Never for code: an older stylesheet/script stored under the new release
+  // URL would be served as if it were current (deformed layout after an
+  // update). Code is downloaded fresh by warmUrl() instead.
+  const isCode = CODE_PATH.test(new URL(request.url).pathname)
+    && !['/', '/index.html'].includes(new URL(request.url).pathname);
+  if (!response && !isCode) response = await matchAcrossCaches(request, { ignoreSearch: true });
   if (response) {
     try { await cache.put(request, response.clone()); } catch (_) {}
   }
@@ -288,7 +297,7 @@ async function seedFromPreviousCaches(cache, url) {
 async function warmUrl(cache, url) {
   const request = new Request(new URL(url, self.location.origin).href, { cache: 'reload' });
   try {
-    const response = await fetchWithTimeout(request);
+    const response = await fetchWithTimeout(request, {}, INSTALL_NETWORK_TIMEOUT_MS);
     if (isCacheableResponse(response)) await saveResponse(cache, request, response);
   } catch (_) {
     // Offline or a slow origin: keep the previous version, if any.
@@ -399,6 +408,10 @@ self.addEventListener('install', (event) => {
       ...URLS_TO_CACHE.map((url) => warmUrl(cache, url)),
       ...CDN_URLS_TO_CACHE.map((url) => warmCdnUrl(cache, url).catch(() => {}))
     ]);
+    // Without the release stylesheet the new version would paint unstyled:
+    // fail this install instead. The current version keeps running and the
+    // next background update check simply tries again.
+    if (!(await cache.match(APP_CSS))) throw new Error('Cidmap: feuille de style de la version indisponible.');
     await self.skipWaiting();
   })());
 });
@@ -425,6 +438,9 @@ self.addEventListener('message', (event) => {
   }
   if (event.data?.type === 'CIDMAP_SKIP_WAITING') {
     event.waitUntil(self.skipWaiting());
+  }
+  if (event.data?.type === 'CIDMAP_CHECK_UPDATE') {
+    event.waitUntil(self.registration.update().catch(() => {}));
   }
   if (event.data?.type === 'CIDMAP_GET_VERSION') {
     event.source?.postMessage?.({ type: 'CIDMAP_SW_VERSION', version: SW_VERSION });

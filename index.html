@@ -144,7 +144,7 @@
 </script>
 <!-- Cache lifecycle runs before DOMContentLoaded and before route modules.
      It invalidates stale application data without blocking first paint. -->
-<script src="/src/shared/cache-lifecycle.js?cache-lifecycle-v51" defer></script>
+<script src="/src/shared/cache-lifecycle.js?cache-lifecycle-v52" defer></script>
 <base href="/">
 <link rel="canonical" href="https://cidmap.com/" />
 <meta name="description" content="Cidmap — publications et programmes du jour." />
@@ -175,7 +175,7 @@ html.cid-css-missing img,html.cid-css-missing svg,html.cid-css-missing video,htm
 html.cid-css-missing button{max-width:100%}
 </style>
 <!-- Single application stylesheet (render-blocking on purpose: the first frame is final). -->
-<link rel="stylesheet" id="cidAppCss" href="/src/styles/app.css?v=unified-v9-network-first">
+<link rel="stylesheet" id="cidAppCss" href="/src/styles/app.css?v=unified-v10-clean-feed">
 <script src="/src/shared/css-guard.js?css-guard-v1"></script>
 <!-- Self-hosted fonts: same glyphs and weights on the first visit and offline. -->
 <link rel="preload" as="font" type="font/woff2" href="/src/shared/fonts/archivo-black-latin.woff2" crossorigin>
@@ -222,7 +222,7 @@ html.cid-css-missing button{max-width:100%}
 <!-- Remote account service and compatibility facade. -->
 <script src="/src/auth/user-stats.js"></script>
 <script src="/src/auth/supabase-config.js"></script>
-<script type="module" src="/src/shared/pwa-register.js?pwa-update-v4-warm-sections"></script>
+<script type="module" src="/src/shared/pwa-register.js?pwa-update-v5-auto-resume"></script>
 <script type="module" src="/src/services/supabaseClient.js"></script>
 <script type="module" src="/src/services/social-repository.js"></script>
 <script src="/src/services/feature-access.js?feature-access-session-v4"></script>
@@ -259,7 +259,7 @@ html.cid-css-missing button{max-width:100%}
 <script type="module" src="/src/shared/dedicated-view-shell.js"></script>
 <script type="module" src="/src/shared/categories-view.js?navigation-v11-stable-rejected"></script>
 <script type="module" src="/src/shared/anticipation-view.js?anticipation-v14-offline"></script>
-<script type="module" src="/src/shared/croix-section.js?history-local-first-v5"></script>
+<script type="module" src="/src/shared/croix-section.js?history-local-first-v6-single-counter"></script>
 <script type="module" src="/src/shared/publication-history-view.js?publication-history-v12-uniform-mould"></script>
 <script type="module" src="/src/shared/affichageSecurise.js"></script>
 <script type="module" src="/src/tableaux/tableaux-view.js?tableaux-unified-v9-scroll-guard"></script>
@@ -269,7 +269,7 @@ html.cid-css-missing button{max-width:100%}
 <!-- Stable SPA controller for the Catégories -> Matrice transition. -->
 <script type="module" src="/src/modules/matrices-plurijetees/MatricesView.js"></script>
 <script type="module" src="/src/calculatrice/matrix-text-parser.js"></script>
-<script type="module" src="/src/shared/facebook-feed.js?feed-date-archive-v4-offline-paint"></script>
+<script type="module" src="/src/shared/facebook-feed.js?feed-v5-accent-inline-more"></script>
 <script type="module" src="/src/shared/smart-country-filter.js?stable-toggle-v2"></script>
 <script type="module" src="/src/shared/bootstrap.js?nav-shell-v24-route-fix"></script>
 <script type="module" src="/src/shared/isolated-components.js?isolated-components-v1"></script>
@@ -626,14 +626,14 @@ html.cid-css-missing button{max-width:100%}
       <span class="nav-label">Accueil</span>
     </button>
     <!-- Tableaux follows Accueil in the bottom navigation. -->
-    <button id="tableauxBtn" class="category-item" type="button" aria-pressed="false" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:transparent;color:#fff;border:none;font-weight:800;margin-left:6px;cursor:pointer;" title="Afficher les tableaux" aria-label="Afficher les tableaux">
+    <button id="tableauxBtn" class="category-item" type="button" aria-pressed="false" title="Afficher les tableaux" aria-label="Afficher les tableaux">
       <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <rect x="3.5" y="4" width="17" height="16" rx="2"></rect>
         <path d="M3.5 10h17M3.5 15h17M9 4v16M15 4v16"></path>
       </svg>
       <span class="nav-label">Tableaux</span>
     </button>
-    <button id="categoryCategoriesButton" class="category-item" type="button" aria-haspopup="menu" aria-expanded="false" style="background:transparent;border:none;color:#fff;cursor:pointer;padding:10px 14px;">
+    <button id="categoryCategoriesButton" class="category-item" type="button" aria-haspopup="menu" aria-expanded="false">
       <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <rect x="4" y="4" width="6" height="6" rx="1"></rect>
         <rect x="14" y="4" width="6" height="6" rx="1"></rect>
@@ -657,14 +657,14 @@ html.cid-css-missing button{max-width:100%}
     </button>
 
     <!-- Compte stays last in the visible bottom navigation. -->
-    <button id="profileBtn" class="category-item profile-nav-button" type="button" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:transparent;color:#fff;border:none;font-weight:800;margin-left:6px;cursor:pointer;" title="Ouvrir mon compte" aria-label="Ouvrir mon compte">
+    <button id="profileBtn" class="category-item profile-nav-button" type="button" title="Ouvrir mon compte" aria-label="Ouvrir mon compte">
       <span class="nav-icon profile-squirrel-icon cid-squirrel-mark" aria-hidden="true"></span>
       <span class="nav-label">Compte</span>
       <span class="unread-messages-badge" data-unread-messages-badge data-account-alert-badge="all" hidden aria-label="1 élément non lu dans mon compte">1</span>
     </button>
     
     <!-- Déchiffrement MT (hidden from bottom bar, available in Catégories submenu) -->
-    <button id="matrixCalcBtn" class="category-item" type="button" style="display:none;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:transparent;color:#fff;border:none;font-weight:800;margin-left:6px;cursor:pointer;" title="Déchiffrement MT" aria-label="Déchiffrement MT">
+    <button id="matrixCalcBtn" class="category-item" type="button" style="display:none" title="Déchiffrement MT" aria-label="Déchiffrement MT">
       <span style="font-size:14px;line-height:1;">Déchiffrement MT</span>
     </button>
 

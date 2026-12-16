@@ -167,6 +167,10 @@
     if (view === 'accueil') url.searchParams.set('section', 'accueil');
     if (view === 'categories') url.searchParams.set('section', 'categories');
     if (view === 'calculator') url.searchParams.set('section', 'calculator');
+    // A `date` parameter belongs to a dated Croix / Matrice / Boules
+    // rejetées visit. Carrying it to Accueil kept the previously opened day
+    // (for example Thursday from Anticipé) attached to the home route.
+    url.searchParams.delete('date');
     history.pushState({ view }, '', url.toString());
   };
 
@@ -355,6 +359,26 @@
     }
     window.__cidActiveProgrammeDate = '';
     window.__cidRequestedCroixArchiveDate = '';
+    window.__cidRequestedProgrammeDate = '';
+    delete window.__cidSelectedHistoryDate;
+    // Repaint the canonical Croix with the current programme (values and
+    // day colour) and drop the dated Croix section, so a new « Voir plus »
+    // mounts a clean layout instead of the one built for the previous day.
+    window.cidResetCroixSection?.();
+    window.cidResetCrossToCurrentProgramme?.();
+    if (!updateHistory) {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('date')) {
+          url.searchParams.delete('date');
+          history.replaceState(
+            { ...(history.state || {}), view: 'accueil' },
+            '',
+            url.toString()
+          );
+        }
+      } catch (_) {}
+    }
     window.cidDailyIllustrations?.applyDailyIllustrations?.();
     // hideContentViews() intentionally blanks every content surface before a
     // route transition. Restore every home surface explicitly: Tableaux
@@ -453,6 +477,9 @@
     // only fills the date-specific numbers and termination afterward.
     if (requestedDate) {
       window.cidCrossDayStyles?.apply?.(get('redCross'), requestedDate);
+    } else {
+      // Undated visit: never reuse the values of a day opened earlier.
+      window.cidResetCrossToCurrentProgramme?.();
     }
     // Rebind the configured illustration to the requested programme date
     // before the canonical Croix node is moved into the dedicated card.

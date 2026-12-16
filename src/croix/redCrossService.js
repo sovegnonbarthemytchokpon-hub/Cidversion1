@@ -1707,6 +1707,36 @@ window.updateRedCrossForDate = window.updateRedCrossForDate || async function(is
   });
 };
 
+/*
+ * Leaving a dated Croix (Anticipé, Historique, « Voir plus » on a past or
+ * future day) must give Accueil back the official Croix of the current
+ * programme. The date selection is cleared and the canonical node is
+ * repainted from the stored current row (no request when it is on the
+ * device), so Accueil never keeps showing the previously opened day.
+ */
+window.cidResetCrossToCurrentProgramme = function resetCrossToCurrentProgramme() {
+  programmeState.selectedDate = null;
+  const currentIso = programmeIso(getProgrammeDate(new Date()));
+  if (!currentIso) return Promise.resolve(false);
+  const canonical = Array.from(document.querySelectorAll('#redCross')).find((element) => (
+    element.dataset.cidHistoryClone !== 'true'
+      && !element.classList.contains('cid-fb-home-history-cross')
+      && !element.classList.contains('cid-croix-history-component')
+  )) || null;
+  try { applyCrossDayStyle(canonical, currentIso); } catch (_) {}
+  try {
+    const cached = readOfficialCrossRecord(currentIso);
+    const payload = cached ? officialRecordPayload(cached, true) : null;
+    if (payload) {
+      applyPayload(payload);
+      return Promise.resolve(true);
+    }
+  } catch (_) {}
+  // Not stored yet: let the normal loader fetch the current programme.
+  lastSuccessfulRequestKey = '';
+  return fetchAndApply({ date: currentIso }).catch(() => false);
+};
+
 // initialize: apply stored lottoState if present then start polling
 (function init(){
   try {

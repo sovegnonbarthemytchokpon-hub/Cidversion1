@@ -1088,6 +1088,43 @@ function preserveCanonicalCross(mountPoint) {
   container.appendChild(source);
 }
 
+function selectedSectionDate() {
+  const value = String(
+    window.__cidActiveProgrammeDate
+      || window.cidProgrammeState?.selectedDate
+      || ''
+  ).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  // The current programme date is the normal (undated) section.
+  return value === isoDate(programmeDate()) ? '' : value;
+}
+
+function clearMountedSection(mountPoint) {
+  if (!mountPoint) return;
+  const track = mountPoint.querySelector('[data-croix-history-track]');
+  try { track?.__cidHistoryScrollerCleanup?.(); } catch (_) {}
+  preserveCanonicalCross(mountPoint);
+  mountPoint.replaceChildren();
+}
+
+/*
+ * Called when Accueil is restored: a section built for a dated visit is
+ * dropped so the next « Voir plus » starts from the normal current layout.
+ * The undated section is kept for an instant re-open.
+ */
+window.cidResetCroixSection = function resetCroixSection() {
+  const mountPoint = document.getElementById('croixViewMount');
+  const section = mountPoint && $('#cid-croix-section', mountPoint);
+  if (!section) return;
+  croixHistoryMountEpoch += 1;
+  if (section.dataset.croixMountedDate) {
+    clearMountedSection(mountPoint);
+    return;
+  }
+  const track = section.querySelector('[data-croix-history-track]');
+  if (track) track.scrollLeft = 0;
+};
+
 function mount() {
   const mountPoint = document.getElementById('croixViewMount');
   if (!mountPoint) return;
@@ -1096,7 +1133,15 @@ function mount() {
     window.clearTimeout(croixHistoryMarkupRetryTimer);
     croixHistoryMarkupRetryTimer = 0;
   }
-  const section = $('#cid-croix-section', mountPoint);
+  const mountedDate = selectedSectionDate();
+  let section = $('#cid-croix-section', mountPoint);
+  if (section && (section.dataset.croixMountedDate || '') !== mountedDate) {
+    // The section was built for another day (for example Thursday opened
+    // from Anticipé). Reusing it kept that day's scroll and layout state and
+    // deformed the page on the next « Voir plus ». Rebuild it once.
+    clearMountedSection(mountPoint);
+    section = null;
+  }
   if (section) {
     // Re-opening the route (Voir plus / Historique, back navigation,
     // language change) reuses the mounted section: no blank frame.
@@ -1104,6 +1149,8 @@ function mount() {
   } else {
     preserveCanonicalCross(mountPoint);
     mountPoint.innerHTML = currentMarkup();
+    const fresh = $('#cid-croix-section', mountPoint);
+    if (fresh) fresh.dataset.croixMountedDate = mountedDate;
   }
   // Paint the nine cards from localStorage in this same frame. Later data
   // only repaints values inside these cards.

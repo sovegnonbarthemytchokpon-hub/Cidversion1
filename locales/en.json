@@ -397,4 +397,7 @@
   ,"Boules rejetées": "Rejected balls"
   ,"Ajouter à l'écran d'accueil": "Add to home screen"
   ,"Sur l'écran d'accueil": "On the home screen"
+  ,"anticipation.anticipate": "Anticipate"
+  ,"anticipation.extend": "Extend"
+  ,"anticipation.alreadyFull": "Your anticipation already covers every available date (until {{date}})."
 }

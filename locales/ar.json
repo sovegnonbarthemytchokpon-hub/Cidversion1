@@ -417,4 +417,7 @@
   ,"Boules rejetées": "الكرات المستبعدة"
   ,"Ajouter à l'écran d'accueil": "إضافة إلى الشاشة الرئيسية"
   ,"Sur l'écran d'accueil": "على الشاشة الرئيسية"
+  ,"anticipation.anticipate": "استباق"
+  ,"anticipation.extend": "تمديد"
+  ,"anticipation.alreadyFull": "يغطي الاستباق بالفعل جميع التواريخ المتاحة (حتى {{date}})."
 }

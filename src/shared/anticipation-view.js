@@ -337,32 +337,6 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     return new Date(Math.max(...expiries)).toISOString();
   }
 
-  function anticipationMetaMarkup({
-    access,
-    key,
-    rule,
-    normalDate,
-    currentDays = 0,
-    selectedDays = 0
-  }) {
-    const durationDays = Math.max(1, Number(rule?.duration_days) || 30);
-    const coverageDays = Math.max(currentDays, selectedDays);
-    const coverageDate = coverageDays > 0
-      ? addIsoDays(normalDate, coverageDays)
-      : '';
-    const expiry = earlyAccessExpiry(access, key, rule);
-    const parts = [
-      `Validité du droit : ${durationDays} jour${durationDays > 1 ? 's' : ''}`
-    ];
-    if (coverageDate) {
-      parts.push(`fenêtre couverte jusqu’au ${dateLabel(coverageDate)}`);
-    }
-    if (expiry) {
-      parts.push(`votre anticipation expire le ${dateLabel(expiry)}`);
-    }
-    return `<span class="anticipation-access-meta">${escapeHtml(parts.join(' · '))}</span>`;
-  }
-
   function labelFor(rule) {
     const key = keyOf(rule);
     const configured = clean(rule?.display_name || rule?.displayName);
@@ -524,58 +498,29 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     return `${currentIdentity()}:${key}:${String(date || '').slice(0, 10)}`;
   }
 
-  function anticipationAccessControl({ access, key, rule, date, packageDates }) {
-    const wrap = document.createElement('div');
-    wrap.className = 'anticipation-access-required anticipation-access-ready';
-    wrap.innerHTML = `
-      <strong>Vous pouvez anticiper</strong>
-      <span>${escapeHtml(
-        directAnticipationAccess(access, key).planName
-          ? `Votre accès (${directAnticipationAccess(access, key).planName}) inclut cette publication.`
-          : 'Votre accès actif inclut cette publication.'
-      )}</span>
-      <div class="anticipation-access-actions">
-        <button type="button" class="anticipation-access-button anticipation-access-button--primary"
-                data-anticipation-reveal>
-          Afficher la publication future
-        </button>
-      </div>`;
-    const button = wrap.querySelector('[data-anticipation-reveal]');
-    button?.addEventListener('click', async () => {
-      if (button.disabled) return;
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
-      try {
-        /*
-         * The initial card may have been painted from a warm snapshot. A
-         * final refresh at the moment of the action prevents an expired or
-         * revoked subscription from revealing a future payload.
-         */
-        const liveAccess = await Promise.resolve(
-          callGlobalMethod('cidFeatureAccess', 'refresh')
-        ).catch(() => null);
-        const checkedAccess = liveAccess && typeof liveAccess === 'object'
-          ? liveAccess
-          : access;
-        if (!directAnticipationAccess(checkedAccess, key).hasAccess) {
-          directAnticipationReveals.delete(directRevealKey(key, date));
-          await render({ preserveView: true });
-          return;
-        }
-        directAnticipationReveals.add(directRevealKey(key, date));
-        priorityPublication = { key, date: String(date || '').slice(0, 10) };
-        payloadCache.delete(`${currentIdentity()}:${key}:${date}`);
-        await render({ preserveView: true });
-        focusPriorityPublication();
-      } finally {
-        button.disabled = false;
-        button.removeAttribute('aria-busy');
-      }
-    });
-    wrap.dataset.anticipationFeature = key;
-    wrap.dataset.anticipationPublicationDate = String(date || '').slice(0, 10);
-    wrap.dataset.anticipationPackageDates = String(packageDates?.length || 0);
-    return wrap;
+  /*
+   * A subscription that already includes the anticipation only needs a
+   * reveal. A final refresh at the moment of the action prevents an expired
+   * or revoked subscription from revealing a future payload.
+   */
+  async function revealDirectPublication(access, key, date) {
+    const liveAccess = await Promise.resolve(
+      callGlobalMethod('cidFeatureAccess', 'refresh')
+    ).catch(() => null);
+    const checkedAccess = liveAccess && typeof liveAccess === 'object'
+      ? liveAccess
+      : access;
+    if (!directAnticipationAccess(checkedAccess, key).hasAccess) {
+      directAnticipationReveals.delete(directRevealKey(key, date));
+      await render({ preserveView: true });
+      return { ok: false, silent: true };
+    }
+    directAnticipationReveals.add(directRevealKey(key, date));
+    priorityPublication = { key, date: String(date || '').slice(0, 10) };
+    payloadCache.delete(`${currentIdentity()}:${key}:${date}`);
+    await render({ preserveView: true });
+    focusPriorityPublication();
+    return { ok: true };
   }
 
   function baseAccessControl(access, key, rule) {
@@ -671,17 +616,6 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     )));
   }
 
-  function tokenIcon() {
-    return '<span class="cid-token-icon" aria-hidden="true"></span>';
-  }
-
-  function purchaseMeta(amount) {
-    const value = Math.max(0, Number(amount) || 0);
-    return value > 0
-      ? `<span class="cid-purchase-cost" aria-label="${escapeHtml(ti('anticipation.cost', { value }, `Coût ${value}`))}">${tokenIcon()}<b>${value}</b></span>`
-      : `<span class="cid-purchase-cost" data-free="true">${escapeHtml(t('anticipation.free', 'Accès libre'))}</span>`;
-  }
-
   function tokenCost(rule, days) {
     // An active anticipation is always a paid add-on. Older configurations
     // could expose a zero cost, which made the confirmation succeed silently
@@ -761,115 +695,58 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     return available;
   }
 
-  function packageControl(
-    rule,
-    date,
-    maxDays,
-    onPurchase,
-    {
-      access = null,
-      key = '',
-      normalDate = '',
-      currentDays = 0
-    } = {}
-  ) {
-    const days = Math.max(1, Math.min(3, Number(maxDays) || 1));
-    const firstOption = Math.max(
-      1,
-      Math.min(days, Number(currentDays) + 1)
-    );
-    const isExtension = Number(currentDays) > 0;
+  /*
+   * Single compact action shown in the publication footer, next to
+   * « J'aime ». No day picker and no day/token counter on the card: the
+   * confirmation dialog already details the dates and the cost.
+   *  - « Anticiper » when this account has no active anticipation yet;
+   *  - « Prolonger » as soon as an anticipation / access is active.
+   */
+  const ACTION_ICONS = {
+    extend: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>',
+    anticipate: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/><circle cx="12" cy="12" r="2.2"/></svg>'
+  };
+
+  function cardActionControl({ isExtension, onAction, label = '' }) {
     const wrap = document.createElement('div');
-    wrap.className = 'anticipation-purchase';
-    const picker = document.createElement('select');
-    picker.className = 'anticipation-days-picker';
-    picker.setAttribute('aria-label', t('anticipation.daysLabel', 'Nombre de jours à anticiper'));
-    for (let value = firstOption; value <= days; value += 1) {
-      const option = document.createElement('option');
-      option.value = String(value);
-      const optionCost = Math.max(
-        0,
-        tokenCost(rule, value) - tokenCost(rule, currentDays)
-      );
-      option.textContent = ti(
-        'anticipation.dayOption',
-        { days: value, tokens: optionCost },
-        `${value} jour${value > 1 ? 's' : ''} · ${optionCost} jeton(s)`
-      );
-      picker.appendChild(option);
-    }
+    wrap.className = 'anticipation-card-action';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'cid-buy-button anticipation-unlock-button';
+    button.className = `anticipation-card-action-button${isExtension ? ' is-extension' : ''}`;
+    const text = label || (isExtension
+      ? t('anticipation.extend', 'Prolonger')
+      : t('anticipation.anticipate', 'Anticiper'));
+    button.innerHTML = `${isExtension ? ACTION_ICONS.extend : ACTION_ICONS.anticipate}<span>${escapeHtml(text)}</span>`;
+    button.setAttribute('aria-label', text);
     const feedback = document.createElement('span');
     feedback.className = 'anticipation-action-feedback';
     feedback.setAttribute('role', 'status');
     feedback.setAttribute('aria-live', 'polite');
-    const meta = document.createElement('span');
-    meta.className = 'anticipation-access-meta';
-    const refreshCost = () => {
-      const selectedDays = Number(picker.value) || 1;
-      const amount = Math.max(
-        0,
-        tokenCost(rule, selectedDays) - tokenCost(rule, currentDays)
-      );
-      const actionLabel = isExtension ? 'prolonger' : 'anticiper';
-      button.innerHTML = `${tokenIcon()}<span>${escapeHtml(ti(
-        isExtension ? 'anticipation.extendButton' : 'anticipation.button',
-        { days: selectedDays },
-        `${actionLabel[0].toUpperCase()}${actionLabel.slice(1)} ${selectedDays} jour${selectedDays > 1 ? 's' : ''}`
-      ))}</span>`;
-      button.setAttribute('aria-label', ti(
-        isExtension ? 'anticipation.extendButtonCost' : 'anticipation.buttonCost',
-        { days: selectedDays, amount },
-        `${actionLabel[0].toUpperCase()}${actionLabel.slice(1)} ${selectedDays} jour(s) — coût ${amount}`
-      ));
-      const expiry = earlyAccessExpiry(access, key, rule);
-      button.title = expiry
-        ? `Votre anticipation expire le ${dateLabel(expiry)}.`
-        : `Validité du droit : ${Math.max(1, Number(rule?.duration_days) || 30)} jours.`;
-      meta.innerHTML = anticipationMetaMarkup({
-        access,
-        key,
-        rule,
-        normalDate,
-        currentDays,
-        selectedDays
-      });
-      wrap.querySelector('.cid-purchase-cost')?.remove();
-      wrap.insertAdjacentHTML('beforeend', purchaseMeta(amount));
+    const setFeedback = (message = '', isError = false) => {
+      feedback.textContent = message;
+      feedback.classList.toggle('is-error', Boolean(isError && message));
     };
-    picker.addEventListener('change', refreshCost);
     button.addEventListener('click', async (event) => {
       event.preventDefault();
       event.stopPropagation();
       if (button.disabled) return;
       button.disabled = true;
       button.setAttribute('aria-busy', 'true');
-      feedback.textContent = t('anticipation.openingConfirmation', 'Ouverture de la confirmation…');
-      feedback.classList.remove('is-error');
+      setFeedback('');
       try {
-        const result = await onPurchase(
-          rule,
-          date,
-          Number(picker.value) || 1,
-          button
-        );
-        if (!result?.ok) {
-          feedback.textContent = result?.requiresAuth
-            ? t('anticipation.loginToConfirm', 'Connectez-vous pour confirmer cette anticipation.')
-            : result?.error || (
-              result?.cancelled
-                ? t('anticipation.cancelled', 'Anticipation annulée.')
-                : t('anticipation.unavailable', 'Anticipation impossible.')
-            );
-          feedback.classList.add('is-error');
-        } else {
-          feedback.textContent = '';
+        const result = await onAction(button, setFeedback);
+        if (result && result.ok === false && !result.silent) {
+          setFeedback(
+            result.requiresAuth
+              ? t('anticipation.loginToConfirm', 'Connectez-vous pour confirmer cette anticipation.')
+              : result.cancelled
+                ? ''
+                : result.error || t('anticipation.unavailable', 'Anticipation impossible.'),
+            !result.info
+          );
         }
       } catch (error) {
-        feedback.textContent = error?.message || t('anticipation.unavailable', 'Anticipation impossible.');
-        feedback.classList.add('is-error');
+        setFeedback(error?.message || t('anticipation.unavailable', 'Anticipation impossible.'), true);
       } finally {
         if (button.isConnected) {
           button.disabled = false;
@@ -877,9 +754,32 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         }
       }
     });
-    wrap.append(picker, button, feedback, meta);
-    refreshCost();
+    wrap.append(button, feedback);
     return wrap;
+  }
+
+  /*
+   * Put the action in the footer of the social publication (J'aime on the
+   * left, action on the right). Tableaux and fallback cards receive the
+   * same compact row at the bottom of the card.
+   */
+  function placeCardAction(card, action) {
+    if (!card || !action) return;
+    const footer = card.querySelector('.cid-fb-actions');
+    if (footer) {
+      footer.classList.add('has-anticipation-action');
+      const feedback = action.querySelector('.anticipation-action-feedback');
+      footer.appendChild(action);
+      if (feedback) {
+        feedback.classList.add('anticipation-footer-feedback');
+        footer.insertAdjacentElement('afterend', feedback);
+      }
+      return;
+    }
+    const row = document.createElement('div');
+    row.className = 'anticipation-card-action-row';
+    row.appendChild(action);
+    card.appendChild(row);
   }
 
   function hideOtherViews() {
@@ -1860,6 +1760,125 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     }) || `<div class="anticipation-fallback-publication"><strong>${escapeHtml(title)}</strong>${media}</div>`;
   }
 
+  function activationActive(key) {
+    const entry = readActivations()[key];
+    return Boolean(entry && Date.parse(entry.expiresAt || '') > Date.now());
+  }
+
+  /*
+   * Builds the single footer action of a card, or a short note / the
+   * base-access block when no action is possible. Returns
+   * { action, block, note }.
+   */
+  function cardControls({
+    rule, access, key, date, packageDates, unlocked, baseAccess, hasDirectAccess
+  }) {
+    if (!baseAccess) {
+      return { block: baseAccessControl(access, key, rule) };
+    }
+    const normalDate = String(date).slice(0, 10);
+    const programmeNormalDate = normalProgrammeDate();
+    const currentEarlyDays = earlyAccessDays(access, key, programmeNormalDate);
+    // The anticipation window always starts the day after the normal
+    // programme; a card N days ahead needs an N-day window.
+    const startDate = addIsoDays(programmeNormalDate, 1)
+      || isoDate(packageDates[0])
+      || normalDate;
+    const dayOffset = Math.round(
+      (Date.parse(`${normalDate}T12:00:00Z`) - Date.parse(`${programmeNormalDate}T12:00:00Z`))
+      / 86400000
+    );
+    const configuredPreviewDays = Math.max(
+      1,
+      Math.min(3, Number(rule?.preview_days) || packageDates.length || 1)
+    );
+    const maxDays = packageDaysForAccess(access, key, startDate, configuredPreviewDays);
+    const isActive = unlocked
+      || currentEarlyDays > 0
+      || activationActive(key);
+
+    // Subscription that already includes the anticipation.
+    if (hasDirectAccess) {
+      if (!unlocked) {
+        return {
+          action: cardActionControl({
+            isExtension: false,
+            onAction: () => revealDirectPublication(access, key, date)
+          })
+        };
+      }
+      return {
+        action: cardActionControl({
+          isExtension: true,
+          onAction: async () => {
+            if (typeof window.showOffersView === 'function') {
+              window.showOffersView();
+              return { ok: true };
+            }
+            callGlobal('showProfileView');
+            return { ok: true };
+          }
+        })
+      };
+    }
+
+    const purchase = (days) => (button) => unlock(rule, startDate, days, button);
+
+    if (unlocked) {
+      const nextDays = currentEarlyDays + 1;
+      const canExtend = nextDays <= maxDays;
+      return {
+        action: cardActionControl({
+          isExtension: true,
+          onAction: canExtend
+            ? purchase(nextDays)
+            : async () => {
+              const lastDate = currentEarlyDays > 0
+                ? addIsoDays(programmeNormalDate, currentEarlyDays)
+                : normalDate;
+              return {
+                ok: false,
+                info: true,
+                error: ti(
+                  'anticipation.alreadyFull',
+                  { date: dateLabel(lastDate) },
+                  `Votre anticipation couvre déjà toutes les dates disponibles (jusqu’au ${dateLabel(lastDate)}).`
+                )
+              };
+            }
+        })
+      };
+    }
+
+    const targetDays = Math.max(
+      Number.isFinite(dayOffset) && dayOffset > 0 ? dayOffset : 1,
+      currentEarlyDays + 1
+    );
+    if (targetDays > maxDays) {
+      return {
+        note: t('anticipation.accessExpiresBeforeDate', 'Votre droit d’accès expire avant cette date.')
+      };
+    }
+    return {
+      action: cardActionControl({
+        isExtension: isActive,
+        onAction: purchase(targetDays)
+      })
+    };
+  }
+
+  function appendControls(card, body, controls) {
+    if (controls.block) (body || card).appendChild(controls.block);
+    if (controls.note) {
+      (body || card).insertAdjacentHTML(
+        'beforeend',
+        `<p class="anticipation-muted">${escapeHtml(controls.note)}</p>`
+      );
+    }
+    if (controls.action) placeCardAction(card, controls.action);
+    if (body && !body.childNodes.length) body.remove();
+  }
+
   async function makeCard(rule, access, date, token, packageDates = []) {
     const key = keyOf(rule);
     const baseAccess = hasBaseFeatureAccess(access, key, rule);
@@ -1871,18 +1890,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       isUnlocked(access, key, date, rule)
       || directRevealRequested
     );
-    const isPackageStart = packageDates[0] === date;
     const normalDate = String(date).slice(0, 10);
-    const programmeNormalDate = normalProgrammeDate();
-    const currentEarlyDays = earlyAccessDays(
-      access,
-      key,
-      programmeNormalDate
-    );
-    const configuredPreviewDays = Math.max(
-      1,
-      Math.min(3, Number(rule?.preview_days) || packageDates.length || 1)
-    );
     const savedUnlock = (access?.earlyAccessUnlocks || []).find((item) => (
       keyOf(item) === key
       && String(item?.programme_date || '').slice(0, 10) === normalDate
@@ -1894,75 +1902,9 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     if (savedUnlock?.unlocked_at) {
       card.dataset.anticipatedAt = savedUnlock.unlocked_at;
     }
-    const packageDays = packageDaysForAccess(
-      access,
-      key,
-      date,
-      Math.max(1, Math.min(3, packageDates.length))
-    );
-
-    const accessWidget = !baseAccess
-      ? baseAccessControl(access, key, rule)
-      : hasDirectAccess && !unlocked
-        ? anticipationAccessControl({
-          access,
-          key,
-          rule,
-          date,
-          packageDates
-        })
-        : null;
-    const packageWidget = baseAccess && !unlocked && isPackageStart
-      && packageDays > 0
-      ? packageControl(
-          rule,
-          date,
-          packageDays,
-          (currentRule, currentDate, days, currentButton) => unlock(
-            currentRule,
-            currentDate,
-            days,
-            currentButton
-          ),
-          {
-            access,
-            key,
-            normalDate: programmeNormalDate,
-            // An already active anticipation is extended (« Prolonger »).
-            currentDays: currentEarlyDays > 0 && currentEarlyDays < packageDays
-              ? currentEarlyDays
-              : 0
-          }
-        )
-      : null;
-
-    const extensionMaxDays = packageDaysForAccess(
-      access,
-      key,
-      date,
-      configuredPreviewDays
-    );
-    const extensionWidget = unlocked
-      && isPackageStart
-      && extensionMaxDays > currentEarlyDays
-      ? packageControl(
-          rule,
-          date,
-          extensionMaxDays,
-          (currentRule, currentDate, days, currentButton) => unlock(
-            currentRule,
-            currentDate,
-            days,
-            currentButton
-          ),
-          {
-            access,
-            key,
-            normalDate: programmeNormalDate,
-            currentDays: currentEarlyDays
-          }
-        )
-      : null;
+    const controls = () => cardControls({
+      rule, access, key, date, packageDates, unlocked, baseAccess, hasDirectAccess
+    });
 
     /*
      * Tableaux are already complete visual components. Bring the official
@@ -1972,177 +1914,59 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     if (key.startsWith('tableaux-')) {
       card.className = `anticipation-tableaux-publication${unlocked ? ' is-unlocked' : ' is-locked'}`;
       card.replaceChildren();
+      let payload = null;
       try {
         await ensureTableauxPreviewReady();
-        if (!unlocked) {
-          mountTableauPortfolioPreview(
-            card,
-            publicationInfo(date),
-            null,
-            key
-          );
-          if (accessWidget) card.appendChild(accessWidget);
-          else if (packageWidget) card.appendChild(packageWidget);
-          if (!accessWidget && !isPackageStart) {
-            card.insertAdjacentHTML(
-              'beforeend',
-              `<p class="anticipation-muted">${escapeHtml(t('anticipation.chooseFromFirstDate', 'Choisissez le forfait depuis la première date future.'))}</p>`
-            );
-          } else if (!accessWidget && !packageWidget) {
-            card.insertAdjacentHTML(
-              'beforeend',
-              `<p class="anticipation-muted">${escapeHtml(t('anticipation.accessExpiresBeforeDate', 'Votre droit d’accès expire avant cette date.'))}</p>`
-            );
-          }
-          return card;
+        if (unlocked) {
+          const result = await loadUnlockedPayload(key, date);
+          if (token !== renderToken) return card;
+          payload = result.payload;
         }
-
-        const result = await loadUnlockedPayload(key, date);
-        if (token !== renderToken) return card;
-        mountTableauPortfolioPreview(
-          card,
-          publicationInfo(date),
-          result.payload,
-          key
-        );
-        if (extensionWidget) {
-          card.appendChild(extensionWidget);
-        } else if (accessWidget) {
-          card.appendChild(accessWidget);
-        } else if (isPackageStart) {
-          card.insertAdjacentHTML(
-            'beforeend',
-            anticipationMetaMarkup({
-              access,
-              key,
-              rule,
-              normalDate: programmeNormalDate,
-              currentDays: currentEarlyDays
-            })
-          );
-        }
-        return card;
       } catch (_) {
-        /*
-         * Keep the official zero-value mould available if hydration fails.
-         * No alternate card is drawn here.
-         */
-        try {
-          await ensureTableauxPreviewReady();
-          mountTableauPortfolioPreview(
-            card,
-            publicationInfo(date),
-            null,
-            key
-          );
-        } catch (_) {}
-        if (accessWidget) card.appendChild(accessWidget);
-        else if (packageWidget) card.appendChild(packageWidget);
-        if (extensionWidget) {
-          card.appendChild(extensionWidget);
-        } else if (!accessWidget && isPackageStart) {
-          card.insertAdjacentHTML(
-            'beforeend',
-            anticipationMetaMarkup({
-              access,
-              key,
-              rule,
-              normalDate: programmeNormalDate,
-              currentDays: currentEarlyDays
-            })
-          );
-        }
-        return card;
+        // Keep the official zero-value mould if hydration fails.
+        payload = null;
       }
+      try {
+        mountTableauPortfolioPreview(card, publicationInfo(date), payload, key);
+      } catch (_) {}
+      appendControls(card, null, controls());
+      return card;
     }
 
     /*
-     * The remaining anticipation surfaces use the social publication mould.
-     * Tableaux returned above as their own official portfolio component.
+     * Matrice, Croix and Boules rejetées use the Accueil publication mould:
+     * same CSS, same day colour. Only the future values differ.
      */
-    card.className = `anticipation-post anticipation-publication-modal${unlocked ? ' is-unlocked' : ' is-locked'}`;
-    card.innerHTML = socialPostMarkup(key, date, null);
+    let payload = null;
+    if (unlocked) {
+      try {
+        const result = await loadUnlockedPayload(key, date);
+        if (token !== renderToken) return card;
+        payload = result?.payload || null;
+      } catch (_) {
+        payload = null;
+      }
+    }
+    card.className = payload
+      ? 'anticipation-unlocked-publication anticipation-publication-modal'
+      : `anticipation-post anticipation-publication-modal${unlocked ? ' is-unlocked' : ' is-locked'}`;
+    card.innerHTML = socialPostMarkup(key, date, payload);
     const post = card.querySelector('.cid-fb-post') || card;
     post.dataset.anticipationLocked = String(!unlocked);
+    if (payload) {
+      // In-memory: opens the daily renderer for this validated publication.
+      card.__cidAnticipationPayload = payload;
+    }
+    if (key === 'croix') {
+      mountCanonicalCrossPreview(card, publicationInfo(date), payload);
+    }
     const body = document.createElement('div');
     body.className = 'anticipation-post-body';
-    post.appendChild(body);
-
-    if (!unlocked) {
-      if (key === 'croix') {
-        mountCanonicalCrossPreview(card, publicationInfo(date), null);
-      }
-      if (accessWidget) body.appendChild(accessWidget);
-      else if (packageWidget) body.appendChild(packageWidget);
-      if (extensionWidget) body.appendChild(extensionWidget);
-      if (!accessWidget && !isPackageStart) {
-        body.insertAdjacentHTML(
-          'beforeend',
-          `<p class="anticipation-muted">${escapeHtml(t('anticipation.chooseFromFirstDate', 'Choisissez le forfait depuis la première date future.'))}</p>`
-        );
-      } else if (!accessWidget && !packageWidget) {
-        body.insertAdjacentHTML(
-          'beforeend',
-          `<p class="anticipation-muted">${escapeHtml(t('anticipation.accessExpiresBeforeDate', 'Votre droit d’accès expire avant cette date.'))}</p>`
-        );
-      }
-      return card;
-    }
-
-    body.innerHTML = `<p class="anticipation-loading">${escapeHtml(t('anticipation.loadingPublication', 'Chargement de la publication validée…'))}</p>`;
-    if (accessWidget) body.appendChild(accessWidget);
-    else if (packageWidget) body.appendChild(packageWidget);
-    try {
-      const result = await loadUnlockedPayload(key, date);
-      if (token !== renderToken) return card;
-      card.className = 'anticipation-unlocked-publication anticipation-publication-modal';
-      card.innerHTML = socialPostMarkup(key, date, result.payload);
-      // In-memory only (never localStorage): used to open the daily
-      // renderer for this exact, server-validated future publication.
-      card.__cidAnticipationPayload = result.payload;
-      if (key === 'croix') {
-        mountCanonicalCrossPreview(card, publicationInfo(date), result.payload);
-      }
-      if (accessWidget) card.appendChild(accessWidget);
-      else if (packageWidget) card.appendChild(packageWidget);
-      if (extensionWidget) {
-        card.appendChild(extensionWidget);
-      } else if (isPackageStart) {
-        card.insertAdjacentHTML(
-          'beforeend',
-          anticipationMetaMarkup({
-            access,
-            key,
-            rule,
-            normalDate: programmeNormalDate,
-            currentDays: currentEarlyDays
-          })
-        );
-      }
-      return card;
-    } catch (_) {
-      body.replaceChildren();
-      if (key === 'croix') {
-        mountCanonicalCrossPreview(card, publicationInfo(date), null);
-      }
-      body.remove();
-      if (packageWidget) body.appendChild(packageWidget);
-      if (extensionWidget) {
-        card.appendChild(extensionWidget);
-      } else if (isPackageStart) {
-        card.insertAdjacentHTML(
-          'beforeend',
-          anticipationMetaMarkup({
-            access,
-            key,
-            rule,
-            normalDate: programmeNormalDate,
-            currentDays: currentEarlyDays
-          })
-        );
-      }
-      return card;
-    }
+    const footer = post.querySelector('.cid-fb-actions');
+    if (footer) footer.insertAdjacentElement('beforebegin', body);
+    else post.appendChild(body);
+    appendControls(post, body, controls());
+    return card;
   }
 
   async function hydrateSocialPosts(feed) {
@@ -2301,7 +2125,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     const top = Math.max(0, target.offsetTop - 8);
     view.scrollTo({ top, left: 0, behavior: 'smooth' });
     target.querySelector(
-      '[data-anticipation-reveal], .anticipation-unlock-button, ' +
+      '.anticipation-card-action-button, ' +
       '[data-anticipation-individual]'
     )?.focus?.({ preventScroll: true });
   }
@@ -2395,16 +2219,20 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
      * Replacing them immediately with placeholders is what caused the route
      * to flash and detached the confirmation feedback from the clicked card.
      */
-    if (
-      !preserveView
+    const progressive = !preserveView
       || !existingCards.length
-      || existingCards.length !== entries.length
-    ) {
+      || existingCards.length !== entries.length;
+    if (progressive) {
       feed.replaceChildren(...placeholders);
     }
-    const cards = await Promise.all(entries.map(async (entry) => {
+    /*
+     * Each card is painted as soon as its own data is ready (localStorage
+     * first), so one slow publication never delays the others.
+     */
+    const cards = await Promise.all(entries.map(async (entry, index) => {
+      let card;
       try {
-        return await makeCard(
+        card = await makeCard(
           entry.rule,
           access,
           entry.date,
@@ -2412,8 +2240,12 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
           entry.packageDates
         );
       } catch (_) {
-        return fallbackAnticipationCard(entry);
+        card = fallbackAnticipationCard(entry);
       }
+      if (progressive && token === renderToken && placeholders[index]?.isConnected) {
+        placeholders[index].replaceWith(card);
+      }
+      return card;
     }));
     if (token !== renderToken) return;
 
@@ -2461,7 +2293,9 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     if (preserveView && existingCards.length === cards.length) {
       cards.forEach((card, index) => patchCardInPlace(existingCards[index], card));
     } else {
-      cards.forEach((card, index) => placeholders[index]?.replaceWith(card));
+      cards.forEach((card, index) => {
+        if (placeholders[index]?.isConnected) placeholders[index].replaceWith(card);
+      });
     }
     await hydrateSocialPosts(feed);
   }
@@ -2553,7 +2387,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         window.requestAnimationFrame(() => {
           target.scrollIntoView({ behavior: 'smooth', block: 'start' });
           target.querySelector(
-            '[data-anticipation-reveal], .anticipation-unlock-button, ' +
+            '.anticipation-card-action-button, ' +
             '[data-anticipation-individual]'
           )?.focus?.({ preventScroll: true });
         });

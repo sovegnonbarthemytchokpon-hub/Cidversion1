@@ -95,6 +95,11 @@ const ROUTES = {
     description: 'Paramétrer la publication anticipée des fonctionnalités.',
     icon: 'early'
   },
+  display: {
+    title: 'Affichage des tableaux',
+    description: 'Choisir les tableaux et schémas affichés dans Tableaux et sur Accueil.',
+    icon: 'functions'
+  },
   promotions: {
     title: 'Bannières promotionnelles',
     description: 'Mettre en avant un Tableau et sa clé.',
@@ -156,6 +161,7 @@ const HOME_SECTIONS = [
       ['sources', 'Sources & horaires', 'Pays et tirages', 'sources'],
       ['functions', 'Numéros valides du jour', 'Voir les grilles privées générées', 'functions'],
       ['functions', 'Fonctions serveur', 'Catalogue admin', 'functions'],
+      ['display', 'Affichage des tableaux', 'Tableaux, Accueil et schémas visibles', 'functions'],
       ['promotions', 'Bannières', 'Schémas et clés mises en avant', 'overview'],
       ['resultats', 'Résultats & statistiques', 'Mémoire et trafic Résultat-Aide', 'overview'],
       ['chat', 'Gestion du chat virtuel', 'Base de connaissances officielle', 'chat'],
@@ -1507,6 +1513,94 @@ export function renderAdminDashboard(actions = {}) {
 
   function buildHistory() {
     return buildRules({ historyOnly: true });
+  }
+
+  /*
+   * Display settings: which Tableaux appear on the Tableaux page and as a
+   * shortcut on Accueil, and which publications Accueil shows. Saved in the
+   * existing homepage_display_settings row through an admin-only RPC.
+   */
+  function buildDisplaySettings() {
+    const page = node('div', 'admin-v3-page');
+    const settings = window.cidDisplaySettings;
+    if (!settings) {
+      page.append(makeRouteHeader('display'), makeCard('Indisponible', 'Le module d’affichage n’est pas chargé. Rechargez la page.', node('div')));
+      return page;
+    }
+    const form = node('form', 'admin-v3-form');
+    const status = node('p', 'admin-v3-status');
+    const checkbox = (name, checked, label) => {
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.name = name;
+      input.checked = checked;
+      input.setAttribute('aria-label', label);
+      return input;
+    };
+    const paint = (current) => {
+      form.replaceChildren();
+      const tableauxTable = node('table', 'admin-display-table');
+      tableauxTable.appendChild(node('thead', '', node('tr', '',
+        node('th', '', 'Tableau / schéma'), node('th', '', 'Page Tableaux'), node('th', '', 'Accueil'))));
+      const tbody = node('tbody');
+      current.tableaux.forEach((item) => {
+        tbody.appendChild(node('tr', '',
+          node('td', '', item.label),
+          node('td', '', checkbox(`tableaux:${item.featureKey}`, item.tableaux, `${item.label} dans Tableaux`)),
+          node('td', '', checkbox(`accueil:${item.featureKey}`, item.accueil, `${item.label} sur Accueil`))));
+      });
+      tableauxTable.appendChild(tbody);
+      const homeTable = node('table', 'admin-display-table');
+      homeTable.appendChild(node('thead', '', node('tr', '',
+        node('th', '', 'Publication de l’Accueil'), node('th', '', 'Affichée'))));
+      const homeBody = node('tbody');
+      settings.HOME_TYPES.forEach((type) => {
+        homeBody.appendChild(node('tr', '',
+          node('td', '', settings.HOME_LABELS[type] || type),
+          node('td', '', checkbox(`home:${type}`, current.home[type] !== false, `${settings.HOME_LABELS[type] || type} sur Accueil`))));
+      });
+      homeTable.appendChild(homeBody);
+      const submit = node('button', 'admin-v3-button admin-v3-button--primary', 'Enregistrer l’affichage');
+      submit.type = 'submit';
+      form.append(
+        makeCard('Tableaux', 'Décochez « Page Tableaux » pour retirer un tableau de l’affichage principal (il n’est plus chargé). Cochez « Accueil » pour l’afficher en raccourci sur la page d’accueil.', tableauxTable),
+        makeCard('Accueil', 'Publications quotidiennes visibles dans le fil de l’Accueil.', homeTable),
+        makeFormActions(submit, status)
+      );
+    };
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const read = (name) => Boolean(form.querySelector(`input[name="${name}"]`)?.checked);
+      const next = {
+        home: Object.fromEntries(settings.HOME_TYPES.map((type) => [type, read(`home:${type}`)])),
+        tableaux: settings.TABLEAUX.map((item) => ({
+          featureKey: item.featureKey,
+          tableaux: read(`tableaux:${item.featureKey}`),
+          accueil: read(`accueil:${item.featureKey}`)
+        }))
+      };
+      const submitButton = form.querySelector('button[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+      status.textContent = 'Enregistrement…';
+      try {
+        paint(await settings.save(next));
+        status.textContent = 'Affichage enregistré. Il s’applique à tous les visiteurs.';
+        toast('Affichage des tableaux enregistré.');
+      } catch (error) {
+        status.textContent = '';
+        toast(error?.message || 'La configuration d’affichage n’a pas pu être enregistrée.', 'error');
+      } finally {
+        const again = form.querySelector('button[type="submit"]');
+        if (again) again.disabled = false;
+      }
+    });
+    paint(settings.state());
+    page.append(makeRouteHeader('display'), form);
+    // Show the latest saved choice (another administrator may have changed it).
+    settings.refresh().then((latest) => {
+      if (form.isConnected && !form.querySelector('button[type="submit"]')?.disabled) paint(latest);
+    }).catch(() => {});
+    return page;
   }
 
   function buildPromotions() {
@@ -3260,6 +3354,7 @@ export function renderAdminDashboard(actions = {}) {
         early: buildEarly,
         history: buildHistory,
         promotions: buildPromotions,
+        display: buildDisplaySettings,
         resultats: buildResultats,
         chat: buildChatKnowledge,
         referral: buildReferral

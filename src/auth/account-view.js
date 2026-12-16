@@ -14,7 +14,7 @@ import {
   updateUserProfile
 } from './account-service.js';
 import { checkAdminAccess } from './admin-service.js';
-import { renderAdminDashboard as renderAdminDashboardView } from './admin-dashboard-view.js?chat-admin-v2-result-import';
+import { renderAdminDashboard as renderAdminDashboardView } from './admin-dashboard-view.js?display-settings-v1';
 
 const el = (tag, className, ...children) => {
   const node = document.createElement(tag);

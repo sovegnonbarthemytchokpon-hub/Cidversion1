@@ -307,9 +307,16 @@
     })().catch(() => {
       if (requestEpoch !== authEpoch) return state;
       if (isOffline()) return publish(offlineAccess());
-      // Fail closed. A transient database error must not leave a previous
-      // account's entitlement visible as an active purchase state.
-      return publish(null);
+      /*
+       * Same account (the epoch check above): keep the last confirmed state,
+       * or the device ledger, instead of publishing null. Publishing null
+       * made every Tableau/schema disappear and reappear on a network
+       * hiccup. Expiry dates are still checked on every read, and the
+       * protected functions remain the final authority.
+       */
+      if (state) return state;
+      const ledger = offlineAccess();
+      return ledger ? publish({ ...ledger, __offline: false, __fromLedger: true }) : publish(null);
     }).finally(() => {
       if (pendingEpoch === requestEpoch) pending = null;
     });
@@ -506,10 +513,25 @@
   });
   window.addEventListener('cid:auth-sync', (event) => {
     const profile = event?.detail || null;
-    if (String(profile?.id || profile?.uid || '').trim()) markConnected(profile);
+    const nextUserId = String(profile?.id || profile?.uid || '').trim();
+    const previous = readSessionStatus();
+    if (nextUserId) markConnected(profile);
     else markDisconnected();
     authEpoch += 1;
     state = null;
+    /*
+     * Session restored for the account already recorded on this device
+     * (app reopened): keep its ledger on screen while the live read runs,
+     * instead of locking every card for one round-trip.
+     */
+    if (nextUserId && previous?.status === 'connected' && previous.userId === nextUserId) {
+      const ledger = offlineAccess();
+      if (ledger) {
+        publish({ ...ledger, __offline: false, __fromLedger: true });
+        window.cidFeatureAccess.load().catch(() => {});
+        return;
+      }
+    }
     // Do not wait for the old request to finish before locking the cards.
     // Its result is ignored by the epoch check above.
     window.dispatchEvent(new CustomEvent('cid:feature-access-changed', { detail: null }));

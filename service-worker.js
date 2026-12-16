@@ -2,7 +2,7 @@
 // the byte change makes installed PWAs fetch, install and activate the new
 // worker, which then purges every older cidmap-cache-* entry.
 // Keep in sync with CURRENT_SW_CACHE in /src/shared/cache-lifecycle.js.
-const SW_VERSION = 'v59-tableaux-local-first';
+const SW_VERSION = 'v60-anticipe-home-form';
 const CACHE_NAME = `cidmap-cache-${SW_VERSION}`;
 const DOCUMENT_NETWORK_TIMEOUT_MS = 3500;
 const NETWORK_TIMEOUT_MS = 1400;
@@ -15,7 +15,7 @@ const CODE_NETWORK_TIMEOUT_MS = 3000;
 // can afford to wait for the full stylesheet on a slow mobile network.
 const INSTALL_NETWORK_TIMEOUT_MS = 20000;
 const CODE_PATH = /\.(?:css|mjs|js|html?)$/i;
-const APP_CSS = '/src/styles/app.css?v=unified-v11-tableaux-local-first';
+const APP_CSS = '/src/styles/app.css?v=unified-v12-anticipe-home-form';
 
 // The current shell, styles, fonts, and images are precached. The remaining
 // scripts are cached as they are requested and are also warmed here where
@@ -50,7 +50,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/croix/draggableCross.js', '/src/matrice/displayResults.js',
   '/src/services/site-config.js?anticipation-v2',
   '/src/services/public-social-links.js',
-  '/src/services/public-offers.js?offers-cumulative-v3',
+  '/src/services/public-offers.js?offers-cumulative-v4-renew',
   '/src/services/promo-banners.js',
   '/src/services/resultat-aide.js?result-rectangle-v26-i18n',
   '/src/services/history-access.js?history-v4-cache-stable',
@@ -85,11 +85,11 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/route-persistence.js?route-persistence-v3-result-route',
   '/src/shared/view-transition.js', '/src/shared/dedicated-view-shell.js',
   '/src/shared/categories-view.js?navigation-v11-stable-rejected',
-  '/src/shared/anticipation-view.js?anticipation-v14-offline',
+  '/src/shared/anticipation-view.js?anticipation-v15-local-first',
   '/src/shared/croix-section.js?history-local-first-v6-single-counter',
   '/src/shared/publication-history-view.js?publication-history-v12-uniform-mould',
   '/src/shared/affichageSecurise.js',
-  '/src/tableaux/tableaux-view.js?tableaux-unified-v10-local-first',
+  '/src/tableaux/tableaux-view.js?tableaux-unified-v11-renew',
   '/src/croix/image-scanner.js',
   '/src/modules/croix-nationale/CroixNationaleView.js',
   '/src/modules/boules-rejetees/BoulesRejeteesView.js',

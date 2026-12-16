@@ -25833,3 +25833,49 @@ body.categories-active .cid-home-tableaux-shortcuts { display: none; }
 }
 .admin-display-table th:not(:first-child), .admin-display-table td:not(:first-child) { text-align: center; width: 92px; }
 .admin-display-table input[type="checkbox"] { width: 20px; height: 20px; }
+
+/* Anticipé · Croix nationale: same form as the Accueil publication. */
+#anticipationViewMount .anticipation-cross-home-media {
+  min-height: 0;
+  padding-block-start: 0;
+  padding-block-end: 4px;
+}
+#anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-slot {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(100%, 380px);
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--cid-feed-media-radius);
+  isolation: isolate;
+}
+#anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-history-visual {
+  display: block;
+  flex: 1 1 100%;
+  min-width: 0;
+  width: 100%;
+}
+#anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-history-visual > #redCross {
+  display: flex !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  aspect-ratio: 1 / 1 !important;
+  margin: 0 auto !important;
+  contain: layout paint;
+}
+@media (max-width: 480px) {
+  #anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-slot {
+    width: 100%;
+  }
+}
+/* No « Partager » action in Anticipé. */
+#anticipationViewMount .cid-fb-share-toggle,
+#anticipationViewMount .cid-fb-share-panel {
+  display: none !important;
+}

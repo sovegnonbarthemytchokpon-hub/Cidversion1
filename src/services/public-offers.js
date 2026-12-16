@@ -239,7 +239,7 @@
           const theme = themeForFeature(selectedFeature);
       const planName = localizedField(plan, 'display_name', plan.slug);
       const action = isActive
-        ? t('offers.active', 'Actif')
+        ? t('offers.renew', 'Prolonger')
         : `${t('offers.purchase', 'Achat')} ${formatAmount(current)}${usesStars ? ` ${currencyLabel}` : ''}`;
           const expiresAt = isActive ? planSubscription(access, plan)?.expires_at : '';
           return `
@@ -278,7 +278,7 @@
               <button type="button"
                       class="cid-public-offer__purchase${isActive ? ' is-access-active' : ''}"
                       data-plan-purchase="${escapeHtml(plan.slug)}"
-                      ${isActive ? 'disabled' : ''}
+                      data-plan-renewal="${String(isActive)}"
                       aria-label="${escapeHtml(action)} — ${escapeHtml(planName)}">
                 ${escapeHtml(action)}
               </button>

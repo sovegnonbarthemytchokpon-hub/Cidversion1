@@ -397,4 +397,7 @@
   ,"Boules rejetées": "Boules rejetées"
   ,"Ajouter à l'écran d'accueil": "Ajouter à l'écran d'accueil"
   ,"Sur l'écran d'accueil": "Sur l'écran d'accueil"
+  ,"anticipation.anticipate": "Anticiper"
+  ,"anticipation.extend": "Prolonger"
+  ,"anticipation.alreadyFull": "Votre anticipation couvre déjà toutes les dates disponibles (jusqu’au {{date}})."
 }

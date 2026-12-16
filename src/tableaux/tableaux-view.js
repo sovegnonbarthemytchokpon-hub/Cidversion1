@@ -1077,6 +1077,7 @@ import {
       view.innerHTML = buildTableauxSkeletonMarkup();
       view.dataset.tableauxMountState = 'loading';
       view.setAttribute('aria-busy', 'true');
+      paintFromDevice();
     }
     view.hidden = !visible;
     view.style.display = visible ? 'block' : 'none';
@@ -1380,6 +1381,8 @@ import {
   function portfolioInCatalogue(portfolio, access, mode, selectedPlan = null) {
     const featureKey = featureKeyForPortfolio(portfolio);
     if (!featureKey) return false;
+    // Removed from the main Tableaux page by an administrator.
+    if (!displayAllowsFeature(featureKey)) return false;
     if (mode === TABLEAUX_CATALOGUE_MODES.COLLECTIVE) {
       return Boolean(
         selectedPlan && tableauxPlanIncludesFeature(selectedPlan, featureKey)
@@ -1461,12 +1464,14 @@ import {
       applyPortfolioSurfaceTheme(portfolio, access);
     });
     if (!portfolios.length) {
+      // Without any known catalogue yet (very first visit, still loading),
+      // say so instead of announcing an empty catalogue for one instant.
       ui.stack.insertAdjacentHTML(
         'beforeend',
         `<p class="tableaux-catalogue-empty"
             data-tableaux-empty-mode="${mode}"
             role="status">
-          Aucun Tableau n’est configuré dans ce catalogue.
+          ${access ? 'Aucun Tableau n’est configuré dans ce catalogue.' : 'Chargement des Tableaux…'}
         </p>`
       );
     }
@@ -1585,25 +1590,6 @@ import {
         || featureKeyForPortfolio(portfolio)?.replace('tableaux-', '')
         || '';
     });
-  }
-
-  function setTableauxPortfolioMode(section) {
-    const view = get(VIEW_ID);
-    if (!view) return;
-    const selected = new Set(Object.keys(PORTFOLIO_SELECTORS));
-    Object.entries(PORTFOLIO_SELECTORS).forEach(([id, selector]) => {
-      const portfolio = view.querySelector(selector);
-      if (!portfolio) return;
-      portfolio.dataset.tableauxProgram = id;
-      portfolio.hidden = !selected.has(id);
-      portfolio.setAttribute('aria-hidden', String(portfolio.hidden));
-    });
-    const created = view.querySelector('#createdProgramPortfolios');
-    if (created) {
-      created.dataset.tableauxProgram = 'created';
-      created.hidden = !selected.has('created');
-      created.setAttribute('aria-hidden', String(created.hidden));
-    }
   }
 
   function renderPlans(plans) {
@@ -2420,6 +2406,8 @@ import {
   function maskVisiblePortfolioValues() {
     const view = get(VIEW_ID);
     if (!view) return;
+    // Masked values must be repainted by the next local read.
+    delete view.dataset.tableauxLocalPaint;
     Object.values(PORTFOLIO_SELECTORS).forEach((selector) => {
       const portfolio = view.querySelector(selector);
       if (!portfolio || portfolio.hidden) return;
@@ -2468,11 +2456,6 @@ import {
       characterData: true,
       subtree: true
     });
-  }
-
-  function lockUntilDatabaseVerification() {
-    currentAccessState = null;
-    applyTableauxAccess(null);
   }
 
   /*
@@ -2843,171 +2826,6 @@ import {
       'stand-by': 'standby',
       robot: 'universal'
     }[raw] || (raw === 'balsa-plus' ? 'manual' : 'universal'));
-  }
-
-  function renderCreatedProgramTemplateLegacy(card, program) {
-    const template = createdVisualTemplate(program);
-    const titleMap = {
-      universal: 'CLÉ UNIVERSELLE',
-      intuition: 'CLÉ INTUITION',
-      oracle: 'CLÉ ORACLE',
-      lnb: 'CLÉ LNB',
-      manual: 'CLÉ BALSA PLUS',
-      standby: 'STAND-BY'
-    };
-    const tableMap = {
-      universal: ['universal-satellites', 'SATELLITES CROIX UNIVERSELLE'],
-      intuition: ['intuition-cross-satellites', 'SATELLITES CROIX INTUITION'],
-      oracle: ['oracle-satellites', 'SATELLITES CROIX ORACLE'],
-      lnb: ['lnb-satellites', 'SATELLITES CROIX LNB'],
-      manual: ['manual-satellites', 'SATELLITES CROIX BALSA PLUS']
-    };
-    const configuredName = String(
-      program?.displayName || program?.name || program?.id || ''
-    ).trim();
-    const templateName = titleMap[template] || titleMap.universal;
-    const customName = configuredName
-      .replace(/^satellites?\s+croix\s+/i, '')
-      .replace(/^croix\s+/i, '')
-      .replace(/^clé\s+/i, '')
-      .trim();
-    const label = customName
-      ? customName.toLocaleUpperCase(uiLocale())
-      : templateName.replace(/^CLÉ\s+/i, '');
-    const title = `CLÉ ${label}`;
-    const [tableClass, defaultTableTitle] = tableMap[template] || tableMap.universal;
-    const tableTitle = customName
-      ? `SATELLITES CROIX ${label}`
-      : defaultTableTitle;
-    const dateText = formatDate(currentDate);
-    const cross = program.cross || {};
-    const nap = program.nap || {};
-
-    const shell = document.createElement('div');
-    // Never reuse the official `.portfolio-*` classes here. The official
-    // portfolios are mounted once in the fixed Tableaux shell; reusing
-    // `.portfolio-oracle` (or another built-in class) makes the section
-    // collector mistake a custom card for the official Tableau and mount it
-    // a second time.
-    shell.className = `created-program-template created-template-${template}`;
-    shell.dataset.createdTemplate = template;
-
-    const keyContainer = document.createElement('div');
-    keyContainer.className = 'container created-program-template-key';
-    if (template === 'manual') keyContainer.classList.add('manual');
-    keyContainer.innerHTML = `
-      <div class="date"></div>
-      <div class="title-text"></div>
-      <div class="key-container"><div class="key-label">la clé:</div><div class="numbers created-program-key"></div></div>
-      <div class="order-container"><div class="order-label">ordre:</div><div class="numbers created-program-order"></div></div>
-      <div class="key-info"><p><span>Code:</span> <strong></strong> | <span>Filtre:</span> <strong></strong> | <span>addition:</span> <strong></strong></p></div>
-      <div class="site-url key-signature">www.cidmap.com</div>`;
-    keyContainer.querySelector('.date').textContent = dateText;
-    keyContainer.querySelector('.title-text').textContent = title;
-    keyContainer.querySelector('.created-program-key').textContent = valueOrLocked(
-      program.key,
-      LOCKED_KEY_VALUE
-    );
-    keyContainer.querySelector('.created-program-order').textContent = valueOrLocked(
-      program.order,
-      LOCKED_KEY_VALUE
-    );
-    [program.code, program.filter, program.addition].forEach((value, index) => {
-      const target = keyContainer.querySelectorAll('.key-info strong')[index];
-      if (target) target.textContent = valueOrLocked(value);
-    });
-    shell.appendChild(keyContainer);
-
-    const crossContainer = document.createElement('div');
-    crossContainer.className = 'container created-program-template-cross';
-    if (template === 'manual') crossContainer.classList.add('manual');
-    crossContainer.innerHTML = `
-      <div class="date"></div>
-      <div class="title-text"></div>
-      <div class="cross">
-        <div class="cross-line cross-line-vertical"></div>
-        <div class="cross-line cross-line-horizontal"></div>
-        <div class="cross-number cross-number-1"></div>
-        <div class="cross-number cross-number-2"></div>
-        <div class="cross-number cross-number-3"></div>
-        <div class="cross-number cross-number-6"></div>
-      </div>
-      <div class="site-url">www.cidmap.com</div>`;
-    crossContainer.querySelector('.date').textContent = dateText;
-    crossContainer.querySelector('.title-text').textContent = `CROIX ${title.replace(/^CLÉ /, '')}`;
-    [
-      ['.cross-number-1', valueOrLocked(cross.top, LOCKED_CROSS.top)],
-      ['.cross-number-2', valueOrLocked(cross.bottom, LOCKED_CROSS.bottom)],
-      ['.cross-number-3', valueOrLocked(cross.right, LOCKED_CROSS.right)],
-      ['.cross-number-6', valueOrLocked(cross.left, LOCKED_CROSS.left)]
-    ].forEach(([selector, value]) => {
-      const target = crossContainer.querySelector(selector);
-      if (target) target.textContent = value;
-    });
-    shell.appendChild(crossContainer);
-
-    const tableContainer = document.createElement('div');
-    tableContainer.className = 'table-container satellites-table-container created-program-template-satellites';
-    const table = document.createElement('table');
-    table.className = `color-table ${tableClass}`;
-    table.innerHTML = `
-      <tr><th colspan="3"><div class="table-date"></div>${tableTitle}</th></tr>
-      <tr><td>Satellite</td><td>Combinaison 1</td><td>Combinaison 2</td></tr>
-      <tr class="created-program-satellite-row"></tr>
-      <tr><th colspan="3">${title}</th></tr>
-      <tr class="created-program-nap-row">
-        <td><div class="nap-cell"><div class="nap-label">NAP1</div><div class="nap-value"></div></div></td>
-        <td><div class="nap-cell"><div class="nap-label">NAP1</div><div class="nap-value"></div></div></td>
-        <td><div class="nap-cell"><div class="nap-label">NAP2</div><div class="nap-value"></div></div></td>
-      </tr>`;
-    table.querySelector('.table-date').textContent = dateText;
-    /*
-     * Custom programmes use the same satellite table contract as the
-     * built-in Tableaux. The former renderer only copied the first satellite,
-     * which made administrator-created programmes look different from their
-     * source Tableau and made the archive impossible to hydrate completely.
-     */
-    const templateRow = table.querySelector('.created-program-satellite-row');
-    const footerRow = Array.from(table.querySelectorAll('tr'))
-      .find((candidate, index) => (
-        index >= 2 && candidate.querySelector('th[colspan]')
-      ));
-    templateRow?.remove();
-    const satellites = Array.isArray(program.satellites) && program.satellites.length
-      ? program.satellites
-      : [null];
-    satellites.forEach((satellite) => {
-      const row = document.createElement('tr');
-      row.className = 'created-program-satellite-row';
-      const satelliteCell = document.createElement('td');
-      satelliteCell.className = 'satellite-number';
-      satelliteCell.textContent = pad(satellite?.value ?? 0);
-      row.appendChild(satelliteCell);
-      const combinations = Array.isArray(satellite?.combinations)
-        ? satellite.combinations
-        : [];
-      for (let index = 0; index < 2; index += 1) {
-        const cell = document.createElement('td');
-        cell.innerHTML = formatCombination(combinations[index]);
-        row.appendChild(cell);
-      }
-      table.tBodies[0]?.insertBefore(row, footerRow || null);
-    });
-    const napValues = [
-      Array.isArray(nap.nap1) ? nap.nap1[0] : null,
-      Array.isArray(nap.nap1) ? nap.nap1[1] : null,
-      Array.isArray(nap.nap2) ? nap.nap2.join(' ') : null
-    ];
-    table.querySelectorAll('.created-program-nap-row .nap-value').forEach((element, index) => {
-      element.textContent = valueOrLocked(napValues[index]);
-    });
-    tableContainer.appendChild(table);
-    const tableSignature = document.createElement('div');
-    tableSignature.className = 'site-url table-signature';
-    tableSignature.textContent = 'www.cidmap.com';
-    tableContainer.appendChild(tableSignature);
-    shell.appendChild(tableContainer);
-    card.appendChild(shell);
   }
 
   function createdProgramLabel(program) {
@@ -3413,9 +3231,119 @@ import {
    */
   const PROGRAMS_SNAPSHOT_NAME = 'tableaux-programs-snapshot';
   const PROGRAMS_SNAPSHOT_VERSION = 1;
+  const RESUME_ACCESS_MAX_AGE_MS = 15 * 60 * 1000;
 
   function snapshotIdentity() {
-    return String(window.cidAuthCurrentUserId || 'visitor');
+    /*
+     * The live id is only known once Supabase restored the session. Before
+     * that, reuse the account recorded on this device so a returning
+     * subscriber reads their own snapshot at once (never another account's:
+     * an explicit disconnection always falls back to the visitor scope).
+     */
+    const live = String(window.cidAuthCurrentUserId || '').trim();
+    if (live) return live;
+    const status = window.cidFeatureAccess?.sessionStatus?.();
+    if (status?.status === 'disconnected') return 'visitor';
+    return String(
+      window.__cidInitialSessionHint?.user?.id
+      || (status?.status === 'connected' ? status.userId : '')
+      || 'visitor'
+    ).trim() || 'visitor';
+  }
+
+  let paintedIdentity = '';
+
+  function displayAllowsFeature(featureKey) {
+    return window.cidDisplaySettings?.tableauVisible?.(featureKey, 'tableaux') !== false;
+  }
+
+  /* Access known on this device: live state, else the stored ledger. */
+  function seededAccess() {
+    return currentAccessState || window.cidFeatureAccess?.state?.() || null;
+  }
+
+  const PLAN_FEATURES = Object.freeze({
+    universal: 'tableaux-universelle',
+    intuition: 'tableaux-intuition',
+    oracle: 'tableaux-oracle',
+    lnb: 'tableaux-lnb',
+    balsa: 'tableaux-balsa'
+  });
+
+  /*
+   * Local-first read. The stored payload is restricted to the Tableaux that
+   * were verified when it was written AND that are still valid now
+   * (subscription / unlock expiry is re-checked on every read), so an
+   * expired subscription never repaints paid values from localStorage.
+   */
+  function readLocalSnapshot(access) {
+    const cached = window.cidPersistentCache?.read?.(
+      PROGRAMS_SNAPSHOT_NAME,
+      snapshotIdentity(),
+      Infinity
+    );
+    const value = cached?.value;
+    if (!value || value.version !== PROGRAMS_SNAPSHOT_VERSION || !value.payload || !access) return null;
+    const stored = new Set(value.features || []);
+    const allowed = TABLEAUX_PROGRAMS
+      .map((program) => program.featureKey)
+      .filter((key) => canAccessTableauxFeature(key, access) && displayAllowsFeature(key));
+    const usable = new Set(allowed.filter((key) => stored.has(key)));
+    if (!usable.size) return null;
+    const plans = {};
+    Object.entries(value.payload.plans || {}).forEach(([id, plan]) => {
+      if (usable.has(PLAN_FEATURES[id])) plans[id] = plan;
+    });
+    return {
+      savedAt: Number(cached.savedAt) || 0,
+      // Every Tableau the visitor can open now is already on the device.
+      complete: allowed.every((key) => usable.has(key)),
+      features: [...usable],
+      payload: {
+        ...value.payload,
+        plans,
+        standby: usable.has('tableaux-standby') ? value.payload.standby : null,
+        createdPrograms: usable.has('tableaux-created') ? value.payload.createdPrograms || [] : [],
+        errors: [],
+        date: parseDate(value.payload.date)
+      }
+    };
+  }
+
+  let lastLocalPaintKey = '';
+  function paintLocalSnapshot(snapshot) {
+    if (!snapshot) return false;
+    // The same stored copy is painted once (first click → mount → render).
+    const paintKey = `${snapshotIdentity()}|${snapshot.savedAt}|${snapshot.features.sort().join(',')}`;
+    const view = get(VIEW_ID);
+    if (paintKey === lastLocalPaintKey && view?.dataset.tableauxLocalPaint === paintKey) return true;
+    lastLocalPaintKey = paintKey;
+    if (view) view.dataset.tableauxLocalPaint = paintKey;
+    if (snapshot.payload.date instanceof Date && !Number.isNaN(snapshot.payload.date.getTime())) {
+      currentDate = snapshot.payload.date;
+    }
+    renderProgramDetails(snapshot.payload);
+    maskUnavailablePrograms(snapshot.payload);
+    get(VIEW_ID)?.querySelectorAll('.date, .table-date').forEach((element) => {
+      element.textContent = formatDate(currentDate);
+    });
+    return true;
+  }
+
+  /*
+   * Synchronous first paint shared by the first click and later mounts:
+   * header + catalogue + local values come from the device in one frame,
+   * so the bare default mould is never shown before the real layout.
+   */
+  function paintFromDevice() {
+    paintedIdentity = snapshotIdentity();
+    const access = seededAccess();
+    if (access) currentAccessState = access;
+    tableauxViewUi();
+    applyTableauxAccess(access);
+    const snapshot = readLocalSnapshot(access);
+    paintLocalSnapshot(snapshot);
+    return snapshot;
   }
 
   const featureSignature = (features) => [...new Set(features || [])].sort().join(',');
@@ -3509,6 +3437,8 @@ import {
     const selectedDate = date ? dateToIso(date) : undefined;
     const allowedProgramIds = new Set(
       TABLEAUX_PROGRAMS
+        // A Tableau removed from the page by an administrator is not fetched.
+        .filter((program) => isolated || displayAllowsFeature(program.featureKey))
         .filter((program) => canAccessTableauxFeature(program.featureKey, access, verifiedFeatures)
           || isVerifiedTableauxAdmin())
         .map((program) => program.id)
@@ -3594,7 +3524,13 @@ import {
     });
   }
 
-  async function render(date = null) {
+  function finishRender(view) {
+    if (!view) return;
+    delete view.dataset.tableauxRefreshing;
+    view.setAttribute('aria-busy', 'false');
+  }
+
+  async function render(date = null, { force = false } = {}) {
     // An explicit date is reserved for the historical date picker. For the
     // current programme, leave the field absent so every Edge Function uses
     // its server-side Africa/Abidjan 16:00 boundary.
@@ -3604,13 +3540,40 @@ import {
       view.dataset.tableauxRefreshing = 'true';
       view.setAttribute('aria-busy', 'true');
     }
-    setRemoteStatus('Calcul en cours', 'loading');
-    // Refresh the entitlement before requesting programme data. This closes
-    // the window where an administrator changes an offer while an old result
-    // is still painted in the mounted Tableaux DOM.
+    /*
+     * localStorage first. When every Tableau the visitor may open now is
+     * already stored for the current publication (or the device is
+     * offline), it is painted and no programme function is called. The
+     * subscription/unlock expiry dates are re-checked on that read.
+     */
+    const localAccess = date ? null : seededAccess();
+    const localSnapshot = date ? null : readLocalSnapshot(localAccess);
+    if (localSnapshot) {
+      if (localAccess) applyTableauxAccess(localAccess);
+      paintLocalSnapshot(localSnapshot);
+    }
+    const offline = navigator.onLine === false;
+    if (localSnapshot && (offline || (!force && localSnapshot.complete && isSnapshotCurrent(localSnapshot)))) {
+      setRemoteStatus(offline ? 'Hors ligne : dernières données enregistrées affichées.' : '', offline ? 'error' : 'ready');
+      const status = get(VIEW_ID)?.querySelector('#tableauxRemoteStatus');
+      if (status && !offline) status.hidden = true;
+      finishRender(view);
+      // Quiet entitlement revalidation; a changed grant repaints through
+      // the cid:feature-access-changed listener.
+      if (!offline) window.cidFeatureAccess?.fresh?.(RESUME_ACCESS_MAX_AGE_MS)?.catch?.(() => {});
+      return;
+    }
+    if (!localSnapshot) setRemoteStatus('Calcul en cours', 'loading');
+    // Refresh the entitlement before requesting programme data. A recent
+    // live answer (< 2 min) is reused instead of a new request.
     try {
-      const access = await window.cidFeatureAccess?.refresh?.();
-      currentAccessState = access || null;
+      const featureAccess = window.cidFeatureAccess;
+      const access = await (featureAccess?.fresh
+        ? featureAccess.fresh(2 * 60 * 1000)
+        : featureAccess?.refresh?.());
+      // A failed refresh keeps the last known access: the cards never
+      // disappear for one network hiccup (the functions still decide).
+      if (access) currentAccessState = access;
       const verifiedFeatures = await verifyTableauxAccessSet();
       applyTableauxAccess(currentAccessState, verifiedFeatures);
       currentAccessState = {
@@ -3619,43 +3582,16 @@ import {
       };
       renderTableauxSections(currentAccessState);
     } catch (error) {
-      /*
-       * An entitlement refresh is an enhancement to an already painted
-       * surface. Keep the last verified access snapshot when the refresh
-       * temporarily fails; otherwise every visible card would be remasked for
-       * one network hiccup and flash to its loading/locked geometry.
-       */
-      if (currentAccessState) {
-        applyTableauxAccess(currentAccessState);
-      } else {
-        currentAccessState = null;
-        applyTableauxAccess(null);
-      }
+      if (currentAccessState) applyTableauxAccess(currentAccessState);
       console.warn('Actualisation des accès Tableaux indisponible', error);
     }
-    // Keep the last authorised values visible while the newly requested
-    // programme payload is fetched. Access changes are still enforced by
-    // applyTableauxAccess above, which masks only cards that are no longer
-    // entitled to be shown.
-    /*
-     * Do not clear or remask visible values here. `applyTableauxAccess()`
-     * already masks cards whose entitlement is not valid; for an allowed
-     * card, the last successful payload is intentionally kept on screen
-     * until its replacement arrives.
-     */
-    /*
-     * Offline-first: paint the last complete snapshot at once, then let the
-     * network replace the dynamic values. The snapshot is never overwritten
-     * by a payload that has errors, and a failed key keeps its snapshot value.
-     */
     const snapshot = date ? null : readProgramsSnapshot();
-    if (snapshot) {
+    if (snapshot && !localSnapshot) {
       if (snapshot.payload.date instanceof Date) currentDate = snapshot.payload.date;
       renderProgramDetails(snapshot.payload);
       maskUnavailablePrograms(snapshot.payload);
     }
     if (snapshot && (isSnapshotCurrent(snapshot) || navigator.onLine === false)) {
-      // localStorage first: today's publication is already on the device.
       setRemoteStatus(
         navigator.onLine === false
           ? 'Hors ligne : dernières données enregistrées affichées.'
@@ -3667,10 +3603,7 @@ import {
       get(VIEW_ID)?.querySelectorAll('.date, .table-date').forEach((element) => {
         element.textContent = formatDate(currentDate);
       });
-      if (view) {
-        delete view.dataset.tableauxRefreshing;
-        view.setAttribute('aria-busy', 'false');
-      }
+      finishRender(view);
       return;
     }
     let programs = null;
@@ -3728,12 +3661,7 @@ import {
     const view = get(VIEW_ID);
     if (!view || view.dataset.mounted === 'true') {
       if (!view) return Promise.resolve();
-      return (window.cidFeatureAccess?.refresh?.() || Promise.resolve(null))
-        .catch(() => null)
-        .then((access) => {
-          applyTableauxAccess(access);
-          return render();
-        });
+      return render();
     }
     view.dataset.layoutFreeze = 'v1';
     if (mountPromise) return mountPromise;
@@ -3747,9 +3675,9 @@ import {
     view.dataset.tableauxMountState = 'ready';
     view.setAttribute('aria-busy', 'true');
     installLockedDisplayGuard();
-    tableauxViewUi();
-    renderTableauxSections(null);
-    applyTableauxAccess(null);
+    // Device data first (access ledger + stored programmes); the network
+    // only hydrates this layout afterwards.
+    paintFromDevice();
     view.querySelectorAll(
       '.portfolio-universal, .portfolio-intuition, .portfolio-oracle, ' +
       '.portfolio-manual, .portfolio-lnb, .portfolio-standby'
@@ -3767,16 +3695,11 @@ import {
       });
       view.dataset.dateHandlerBound = 'true';
     }
-    mountPromise = Promise.all([
-      resolveTableauxAdminAccess(),
-      (window.cidFeatureAccess?.refresh?.() || Promise.resolve(null)).catch(() => null)
-    ]).then(([, access]) => {
-      applyTableauxAccess(access);
-      return render();
-    }).catch((error) => {
-      // The stable shell remains visible even if authentication or hydration
-      // is unavailable; inaccessible values stay at 00.
-      applyTableauxAccess(null);
+    mountPromise = Promise.resolve(resolveTableauxAdminAccess())
+      .catch(() => false)
+      .then(() => render())
+      .catch((error) => {
+      // The device copy stays on screen when hydration is unavailable.
       console.warn('Hydratation serveur des tableaux indisponible', error);
     }).finally(() => {
       mountPromise = null;
@@ -3918,6 +3841,20 @@ import {
      * new identity before allowing any protected values or buttons to return.
      */
     window.addEventListener('cid:auth-sync', (event) => {
+      /*
+       * Same account as the data already painted from this device (session
+       * restored on reopen): keep the stable layout and revalidate quietly.
+       */
+      const syncedUserId = String(event.detail?.id || event.detail?.uid || '').trim();
+      if (syncedUserId && syncedUserId === paintedIdentity) {
+        if (document.body.classList.contains('tableaux-active')) {
+          Promise.resolve(resolveTableauxAdminAccess())
+            .catch(() => false)
+            .then(() => render())
+            .catch(() => {});
+        }
+        return;
+      }
       window.cidIsAdmin = false;
       setTableauxAdminAccess(false);
       const catalogueSnapshot = currentAccessState
@@ -3959,10 +3896,22 @@ import {
     });
     // Returning to the foreground starts from the locked shell until the
     // subscription is verified again by the database.
+    /*
+     * Returning to the foreground keeps the painted Tableaux (stable
+     * domains, no flash to the locked shell). Expiry dates are re-checked
+     * locally at once; the stored publication is replaced only once the
+     * 16:00 boundary has passed (render() decides from localStorage).
+     */
+    let lastResumeAt = 0;
     const revalidateBeforePaint = () => {
       if (document.visibilityState === 'hidden') return;
       if (!document.body.classList.contains('tableaux-active')) return;
-      lockUntilDatabaseVerification();
+      const now = Date.now();
+      if (now - lastResumeAt < 1500) return;
+      lastResumeAt = now;
+      const access = seededAccess();
+      if (access) applyTableauxAccess(access);
+      render().catch(() => {});
     };
     document.addEventListener('visibilitychange', revalidateBeforePaint);
     window.addEventListener('focus', revalidateBeforePaint);
@@ -3995,7 +3944,7 @@ import {
       // succeeds, fetch the newly authorised result set so the dedicated
       // section shows real values instead of an empty masked preview.
       if (document.body.classList.contains('tableaux-active')) {
-        render()
+        render(null, { force: true })
           .then(() => {
             if (selectedFeature) {
               window.requestAnimationFrame(() => {
@@ -4017,7 +3966,7 @@ import {
       applyTableauxAccess(access);
       // Only the newly unlocked function is requested on the next render;
       // every other card stays masked and keeps its own unlock button.
-      render()
+      render(null, { force: true })
         .then(() => {
           if (unlockedFeature) {
             window.requestAnimationFrame(() => {
@@ -4034,7 +3983,7 @@ import {
      */
     window.cidRefreshTableaux = () => {
       if (document.body.classList.contains('tableaux-active')) {
-        render().catch(() => {});
+        render(null, { force: true }).catch(() => {});
       }
     };
     // New programmes exist only after the 16:00 UTC generation: refresh
@@ -4083,7 +4032,12 @@ import {
     });
     window.addEventListener('cid:admin-access-updated', () => {
       if (!document.body.classList.contains('tableaux-active')) return;
-      render();
+      render(null, { force: true }).catch(() => {});
+    });
+    // Administrator display choices (Tableaux removed from this page).
+    window.addEventListener('cid:display-settings-changed', () => {
+      if (!get(VIEW_ID)?.dataset.mounted) return;
+      renderTableauxSections(currentAccessState);
     });
     window.addEventListener('cid:site-config-loaded', () => {
       if (!document.body.classList.contains('tableaux-active')) return;

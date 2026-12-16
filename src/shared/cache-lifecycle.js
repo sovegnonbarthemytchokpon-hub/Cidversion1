@@ -8,15 +8,15 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v43-auto-update-clean-feed';
+  const APP_VERSION = 'v44-tableaux-local-first';
   const VERSION_KEY = 'cidmap:app-version';
-  // Must equal CACHE_NAME in /service-worker.js (cidmap-cache-v58-auto-update-clean-feed).
-  const CURRENT_SW_CACHE = 'cidmap-cache-v58-auto-update-clean-feed';
+  // Must equal CACHE_NAME in /service-worker.js (cidmap-cache-v59-tableaux-local-first).
+  const CURRENT_SW_CACHE = 'cidmap-cache-v59-tableaux-local-first';
   // Long-lived image cache owned by the worker (never holds code).
   const KEPT_CACHES = ['cidmap-images-v1'];
   // The only stylesheets the application document may load.
   const CURRENT_STYLESHEETS = {
-    '/src/styles/app.css': 'unified-v10-clean-feed'
+    '/src/styles/app.css': 'unified-v11-tableaux-local-first'
   };
 
   const OLD_LOCAL_STORAGE = [
@@ -39,6 +39,8 @@
     /^cidmap:history-payload:v40:/,
     // Explicit connected / disconnected status (offline paid access gate).
     /^cidmap:session-status:v1$/,
+    // Administrator display choices (Tableaux / Accueil), read before paint.
+    /^cidmap:display-settings:v1$/,
     /^cidgroup\.feed-hydration\.v40$/,
     /^cidgroup\.cross\.official.*v40/
   ];
@@ -53,7 +55,7 @@
   // account and publication data must continue through their existing access
   // checks and local-first repositories.
   const STATIC_ASSETS = [
-    '/src/styles/app.css?v=unified-v10-clean-feed',
+    '/src/styles/app.css?v=unified-v11-tableaux-local-first',
     '/src/styles/auth-frame.css?v=unified-v2-clean',
     '/src/shared/images/squirrel-red-mask.png',
     '/src/shared/images/squirrel-croix-192.png',

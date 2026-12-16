@@ -658,6 +658,11 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       rule
     );
     if (sharedDecision === true) return true;
+    // While the stored (localStorage) snapshot is displayed, the activation
+    // recorded on this device is honoured until the live answer arrives.
+    if ((access?.__fromLedger || access?.__offline) && activationCovers(key, date)) {
+      return true;
+    }
     return rollingGrantCovers(access, key, date)
       || Boolean(access?.earlyAccessUnlocks?.some((item) => (
       clean(item?.feature_key || item?.featureKey).toLowerCase() === key
@@ -1053,6 +1058,19 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
   }
 
   function crossMedia(info, payload) {
+    /*
+     * Exactly the Accueil Croix publication media: same wrappers, same
+     * coordinate plane and same geometry observer. Only the weekday colour
+     * and the anticipated values differ.
+     */
+    if (typeof window.cidFacebookFeed?.mountHistoricalCrossPost === 'function') {
+      return `
+      <div class="cid-fb-media cid-fb-cross-media anticipation-cross-home-media">
+        <div class="cid-fb-cross-slot" aria-label="Croix nationale du ${escapeHtml(info.fullDate)}">
+          <div class="cid-fb-cross-history-visual"></div>
+        </div>
+      </div>`;
+    }
     return `
       <div class="anticipation-cross-canonical-shell">
         <div class="anticipation-cross-canonical-slot" aria-label="Croix nationale du ${escapeHtml(info.fullDate)}"></div>
@@ -1099,7 +1117,43 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     root.classList.add('has-daily-cross-illustration');
   }
 
+  function crossPayloadRecord(payload) {
+    return payload?.meta
+      || payload?.record?.meta
+      || payload?.record
+      || payload
+      || {};
+  }
+
   function mountCanonicalCrossPreview(root, info, payload) {
+    const homeSlot = root.querySelector('.anticipation-cross-home-media .cid-fb-cross-slot');
+    const mountHome = window.cidFacebookFeed?.mountHistoricalCrossPost;
+    if (homeSlot && typeof mountHome === 'function') {
+      const post = homeSlot.closest('.cid-fb-post') || root;
+      const record = crossPayloadRecord(payload);
+      const assignment = (
+        Array.isArray(record.assignment)
+          ? record.assignment
+          : record.crossNumbers || []
+      ).map(String).slice(0, 8);
+      const programmeDateKey = isoDate(root.dataset?.publicationDate)
+        || (info.programmeDate instanceof Date && !Number.isNaN(info.programmeDate.getTime())
+          ? info.programmeDate.toISOString().slice(0, 10)
+          : '');
+      post.dataset.programmeDate = programmeDateKey;
+      try {
+        // Same component and painter as the Accueil Croix publication.
+        mountHome(post, {
+          programme_date: programmeDateKey,
+          assignment,
+          term: String(record.term || ''),
+          visible_terminaison: String(record.terminaison ?? record.visible_terminaison ?? '0')
+        });
+        return;
+      } catch (_) {
+        // Fall through to the legacy preview below.
+      }
+    }
     const slot = root.querySelector('.anticipation-cross-canonical-slot');
     const source = get('redCross');
     if (!slot || !source) return;
@@ -1562,6 +1616,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
    * only used when that request fails (offline / unreachable server). Only
    * publications this account already opened are kept, capped in number.
    */
+  let lastAccessFingerprint = '';
   const OFFLINE_PAYLOADS_NAME = 'anticipation-offline-payloads';
   const OFFLINE_PAYLOADS_MAX = 18;
 
@@ -1579,8 +1634,24 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     return result;
   }
 
+  function storablePayload(result) {
+    if (!result || result.type === 'message' || !result.payload) return false;
+    const payload = result.payload;
+    if (result.type === 'cross') {
+      const record = crossPayloadRecord(payload);
+      const assignment = Array.isArray(record.assignment)
+        ? record.assignment
+        : record.crossNumbers || [];
+      return assignment.length > 0;
+    }
+    if (result.type === 'matrix') {
+      return !Array.isArray(payload.results) || payload.results.length > 0;
+    }
+    return true;
+  }
+
   function writeOfflinePayload(identity, key, date, result) {
-    if (!result || result.type === 'message') return;
+    if (!storablePayload(result)) return;
     try {
       const cached = window.cidPersistentCache?.read?.(OFFLINE_PAYLOADS_NAME, identity, Infinity);
       const entries = { ...(cached?.value || {}) };
@@ -1599,6 +1670,10 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     const identity = currentIdentity();
     const cacheKey = `${identity}:${key}:${requestedDate}`;
     if (payloadCache.has(cacheKey)) return payloadCache.get(cacheKey);
+    // localStorage first: a publication already validated for this account
+    // and date is reused without a new network call.
+    const stored = readOfflinePayload(identity, key, requestedDate);
+    if (stored) return stored;
     /*
      * A future Tableau payload is date- and entitlement-sensitive: fetch the
      * validated session payload on every new render and share only the
@@ -1651,6 +1726,54 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     return result;
   }
 
+  const ACTIVATIONS_NAME = 'anticipation-activations';
+
+  function readActivations(identity = currentIdentity()) {
+    const cached = window.cidPersistentCache?.read?.(ACTIVATIONS_NAME, identity, Infinity);
+    return cached?.value && typeof cached.value === 'object' ? cached.value : {};
+  }
+
+  /*
+   * Stored in localStorage as soon as the server confirms the anticipation,
+   * so the next opening knows the covered dates before any network call.
+   */
+  function rememberActivation(key, date, days, access, rule) {
+    try {
+      const identity = currentIdentity();
+      const start = isoDate(date);
+      if (!start) return;
+      const count = Math.max(1, Math.min(3, Number(days) || 1));
+      const dates = Array.from({ length: count }, (_, index) => addIsoDays(start, index));
+      const expiresAt = earlyAccessExpiry(access, key, rule)
+        || new Date(Date.now() + Math.max(1, Number(rule?.duration_days) || 30) * 86400000).toISOString();
+      const entries = { ...readActivations(identity) };
+      const now = Date.now();
+      Object.keys(entries).forEach((entryKey) => {
+        if (!(Date.parse(entries[entryKey]?.expiresAt || '') > now)) delete entries[entryKey];
+      });
+      const previous = entries[key];
+      const knownDates = previous && Date.parse(previous.expiresAt || '') > now
+        ? previous.dates || []
+        : [];
+      entries[key] = {
+        dates: Array.from(new Set([...knownDates, ...dates])).sort(),
+        expiresAt,
+        activatedAt: new Date().toISOString()
+      };
+      window.cidPersistentCache?.write?.(ACTIVATIONS_NAME, identity, entries);
+    } catch (_) {}
+  }
+
+  function activationCovers(key, date) {
+    const entry = readActivations()[key];
+    return Boolean(
+      entry
+      && Date.parse(entry.expiresAt || '') > Date.now()
+      && Array.isArray(entry.dates)
+      && entry.dates.includes(String(date || '').slice(0, 10))
+    );
+  }
+
   async function unlock(rule, date, days, button) {
     button.disabled = true;
     const key = keyOf(rule);
@@ -1664,6 +1787,13 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     });
     if (!result?.ok) button.disabled = false;
     if (result?.ok) {
+      rememberActivation(
+        key,
+        date,
+        days,
+        callGlobalMethod('cidFeatureAccess', 'state') || null,
+        rule
+      );
       priorityPublication = {
         key,
         date: String(date || '').slice(0, 10)
@@ -1724,7 +1854,8 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       action,
       pinned: false,
       socialEnabled: true,
-      shareEnabled: true,
+      // No « Partager » action in Anticipé.
+      shareEnabled: false,
       commentsEnabled
     }) || `<div class="anticipation-fallback-publication"><strong>${escapeHtml(title)}</strong>${media}</div>`;
   }
@@ -1797,7 +1928,10 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
             access,
             key,
             normalDate: programmeNormalDate,
-            currentDays: 0
+            // An already active anticipation is extended (« Prolonger »).
+            currentDays: currentEarlyDays > 0 && currentEarlyDays < packageDays
+              ? currentEarlyDays
+              : 0
           }
         )
       : null;
@@ -2033,6 +2167,9 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       )));
     }
     feed.querySelectorAll(
+      '.cid-fb-share-toggle, .cid-fb-share-panel, .cid-fb-share-count'
+    ).forEach((element) => element.remove());
+    feed.querySelectorAll(
       '.anticipation-tableaux-publication .cid-fb-more-button,' +
       '[data-anticipation-feature^="tableaux-"] .cid-fb-more-button'
     ).forEach((button) => button.remove());
@@ -2186,9 +2323,25 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       // Anticipation cards are entitlement-sensitive. Always wait for the
       // current database snapshot so an account switch cannot reuse the
       // previous user's unlocked future publication.
-      access = await callGlobalMethod('cidFeatureAccess', 'refresh');
+      // The access module resets its snapshot on every account change, so
+      // the stored snapshot always belongs to the current account. Use it
+      // (localStorage / recent live answer) first; a background check
+      // re-renders only when the entitlements actually changed.
+      const localAccess = callGlobalMethod('cidFeatureAccess', 'state');
+      if (localAccess && typeof localAccess === 'object'
+        && Array.isArray(localAccess.earlyAccessRules)) {
+        access = localAccess;
+        Promise.resolve(
+          callGlobalMethod('cidFeatureAccess', 'fresh', 60 * 1000)
+        ).catch(() => {});
+      } else if (typeof window.cidFeatureAccess?.fresh === 'function') {
+        access = await callGlobalMethod('cidFeatureAccess', 'fresh', 60 * 1000);
+      } else {
+        access = await callGlobalMethod('cidFeatureAccess', 'refresh');
+      }
     } catch (_) {}
     if (token !== renderToken) return;
+    lastAccessFingerprint = accessFingerprint(access);
     const rules = (access?.earlyAccessRules || [])
       .filter((rule) => (
         keyOf(rule)
@@ -2428,11 +2581,44 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     }
   }
 
+  function accessFingerprint(access) {
+    if (!access || typeof access !== 'object') return '';
+    try {
+      return JSON.stringify([
+        currentIdentity(),
+        window.cidIsAdmin === true,
+        access.earlyAccessRules || [],
+        access.earlyAccessGrants || [],
+        access.earlyAccessUnlocks || [],
+        access.featureUnlocks || [],
+        access.subscriptions || [],
+        access.subscription || null,
+        access.plans || [],
+        access.rules || []
+      ]);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function checkAccessInBackground() {
+    // A recent answer (< 60 s) is reused; a changed answer re-renders via
+    // the cid:feature-access-changed listener below.
+    Promise.resolve(
+      callGlobalMethod('cidFeatureAccess', 'fresh', 60 * 1000)
+    ).catch(() => {});
+  }
+
   function init() {
     window.showAnticipationView = showAnticipationView;
     window.hideAnticipationView = hideAnticipationView;
-    window.addEventListener('cid:feature-access-changed', () => {
+    window.addEventListener('cid:feature-access-changed', (event) => {
       if (document.body.classList.contains('anticipation-active')) {
+        const next = event?.detail;
+        if (next && lastAccessFingerprint
+          && accessFingerprint(next) === lastAccessFingerprint) {
+          return;
+        }
         payloadCache.clear();
         render({ preserveView: true });
       }
@@ -2475,8 +2661,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     });
     window.addEventListener('focus', () => {
       if (document.body.classList.contains('anticipation-active')) {
-        payloadCache.clear();
-        render({ preserveView: true });
+        checkAccessInBackground();
       }
     });
     document.addEventListener('visibilitychange', () => {
@@ -2484,8 +2669,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         document.visibilityState === 'visible'
         && document.body.classList.contains('anticipation-active')
       ) {
-        payloadCache.clear();
-        render({ preserveView: true });
+        checkAccessInBackground();
       }
     });
     window.addEventListener('cidgroup:illustrations-updated', () => {

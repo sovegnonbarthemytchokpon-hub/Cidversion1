@@ -2051,6 +2051,44 @@ import {
           renderTableauxSections(currentAccessState);
         });
         collectiveMode.appendChild(collectiveButton);
+      } else if (accessSource.collectiveActive) {
+        /*
+         * An active collective subscription is renewed from here: the
+         * action reads « Prolonger » and extends only that plan's period.
+         */
+        const coveringPlan = (
+          window.cidSubscriptionUnion?.coveringPlans?.(currentAccessState, featureKey) || []
+        )[0];
+        const planSlug = String(coveringPlan?.slug || '');
+        if (planSlug) {
+          const renewButton = document.createElement('button');
+          renewButton.type = 'button';
+          renewButton.className = 'tableaux-button tableaux-button--secondary tableaux-subscription-button tableaux-subscription-renew';
+          renewButton.textContent = 'Prolonger';
+          renewButton.setAttribute('aria-label', `Prolonger l’abonnement ${accessSource.planName || ''}`.trim());
+          renewButton.addEventListener('click', async (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (renewButton.disabled) return;
+            renewButton.disabled = true;
+            renewButton.setAttribute('aria-busy', 'true');
+            try {
+              const result = await window.cidPurchaseSubscriptionPlan?.(planSlug, {
+                isRenewal: true
+              });
+              if (result && !result.ok && !result.cancelled
+                && !result.requiresAuth && !result.insufficientBalance && !result.pending) {
+                window.alert(result.error || 'Prolongation impossible.');
+              }
+            } finally {
+              if (renewButton.isConnected) {
+                renewButton.disabled = false;
+                renewButton.removeAttribute('aria-busy');
+              }
+            }
+          });
+          collectiveMode.appendChild(renewButton);
+        }
       }
       return portfolio.insertBefore(badge, portfolio.firstElementChild);
     }
@@ -2069,7 +2107,8 @@ import {
     const actionLabel = individualIsActive ? 'Prolonger' : 'Acheter';
     // Compact action: only the word « Acheter »; the price and duration are
     // shown in the confirmation step and kept in the accessible label.
-    unlock.innerHTML = `${TABLEAU_BUY_ICON}<span>Acheter</span>`;
+    unlock.innerHTML = `${TABLEAU_BUY_ICON}<span>${actionLabel}</span>`;
+    unlock.dataset.accessAction = individualIsActive ? 'renew' : 'buy';
     unlock.disabled = false;
     unlock.setAttribute(
       'aria-label',

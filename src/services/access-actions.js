@@ -135,6 +135,174 @@
     return date;
   }
 
+  const DAY_MS = 86400000;
+
+  function futureDate(value) {
+    if (!value) return null;
+    const date = value instanceof Date ? new Date(value) : new Date(value);
+    return Number.isNaN(date.getTime()) || date.getTime() <= Date.now() ? null : date;
+  }
+
+  function daysBetween(from, to) {
+    const start = from instanceof Date ? from.getTime() : Date.now();
+    const end = to instanceof Date ? to.getTime() : NaN;
+    if (!Number.isFinite(end)) return 0;
+    return Math.max(0, Math.ceil((end - start) / DAY_MS - 0.0001));
+  }
+
+  function dayCount(value) {
+    const count = amount(value);
+    return `${count} jour${count === 1 ? '' : 's'}`;
+  }
+
+  /*
+   * Plain reading of what a confirmation changes, shown before any debit:
+   * current access end, duration added, total remaining access after the
+   * operation and the new expiry date. Same block for a first activation
+   * and for « Prolonger ».
+   */
+  function accessTimeline({ currentEnd = null, unlimited = false, newEnd = null, grantedDays = 0, capped = false }) {
+    const now = new Date();
+    const current = futureDate(currentEnd);
+    const end = newEnd instanceof Date && !Number.isNaN(newEnd.getTime()) ? newEnd : null;
+    const remaining = current ? daysBetween(now, current) : 0;
+    const total = end ? daysBetween(now, end) : 0;
+    const added = end ? Math.max(0, total - remaining) : amount(grantedDays);
+    const rows = [];
+    rows.push(['Accès actuel', unlimited
+      ? 'Illimité'
+      : current
+        ? `Actif jusqu’au ${validityDateLabel(current)} (encore ${dayCount(remaining)})`
+        : 'Aucun accès actif']);
+    if (unlimited) {
+      rows.push(['Durée ajoutée', 'Aucune : votre accès est déjà illimité']);
+    } else {
+      rows.push(['Durée ajoutée', `+${dayCount(added)}${
+        capped && amount(grantedDays) > added
+          ? ` (sur ${dayCount(grantedDays)} : limitée à la fin de votre accès à la section)`
+          : current && amount(grantedDays) > added
+            ? ` (durée accordée : ${dayCount(grantedDays)})`
+            : ''
+      }`]);
+      rows.push(['Cumul total', end
+        ? `${dayCount(total)} d’accès à partir d’aujourd’hui${current && added > 0 ? ` (${remaining} + ${added})` : ''}`
+        : dayCount(grantedDays)]);
+      rows.push(['Nouvelle date d’expiration', end ? validityDateLabel(end) : 'date non renseignée']);
+    }
+    return rows;
+  }
+
+  function timelineMarkup(rows) {
+    return `
+      <dl class="cid-unlock-confirmation__summary cid-access-timeline">
+        ${rows.map(([term, value], index) => `
+          <div${index === rows.length - 1 ? ' class="is-total"' : ''}>
+            <dt>${escapeHtml(term)}</dt>
+            <dd>${escapeHtml(value)}</dd>
+          </div>`).join('')}
+      </dl>`;
+  }
+
+  /*
+   * Generic confirmation dialog (same look as the anticipation dialog) for
+   * plan activations / renewals and individual unlocks.
+   */
+  function timelineConfirmation({
+    title,
+    intro = '',
+    label = '',
+    timeline = [],
+    costText = '',
+    balanceText = '',
+    afterText = '',
+    enoughBalance = true,
+    confirmLabel = 'Confirmer',
+    trigger = null
+  }) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const modal = document.createElement('div');
+      modal.className = 'modal-overlay cid-payment-overlay cid-unlock-confirmation cid-early-access-confirmation open';
+      modal.setAttribute('role', 'presentation');
+      modal.innerHTML = `
+        <section class="cid-unlock-confirmation__card"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="cidAccessTimelineTitle">
+          <span class="cid-unlock-confirmation__eyebrow">Avant le débit</span>
+          <h2 id="cidAccessTimelineTitle">${escapeHtml(title)}</h2>
+          ${intro ? `<p>${escapeHtml(intro)}</p>` : ''}
+          ${label ? `<p><b>${escapeHtml(label)}</b></p>` : ''}
+          ${timelineMarkup(timeline)}
+          ${costText ? `
+          <dl class="cid-unlock-confirmation__summary">
+            <div><dt>Coût</dt><dd>${escapeHtml(costText)}</dd></div>
+            ${balanceText ? `<div><dt>Solde actuel</dt><dd>${escapeHtml(balanceText)}</dd></div>` : ''}
+            ${afterText ? `<div class="is-total${enoughBalance ? '' : ' is-insufficient'}"><dt>${enoughBalance ? 'Solde après confirmation' : 'Solde insuffisant'}</dt><dd>${escapeHtml(afterText)}</dd></div>` : ''}
+          </dl>` : ''}
+          <div class="cid-unlock-confirmation__actions">
+            <button type="button"
+                    class="tableaux-button tableaux-button--secondary"
+                    data-cid-timeline-cancel>Annuler</button>
+            <button type="button"
+                    class="tableaux-button tableaux-button--primary cid-buy-button"
+                    data-cid-timeline-confirm>${escapeHtml(confirmLabel)}</button>
+          </div>
+        </section>`;
+      const cancelButton = modal.querySelector('[data-cid-timeline-cancel]');
+      const confirmButton = modal.querySelector('[data-cid-timeline-confirm]');
+      const settle = (confirmed) => {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKeyDown);
+        modal.remove();
+        trigger?.focus?.({ preventScroll: true });
+        resolve(confirmed);
+      };
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          settle(false);
+        }
+      };
+      cancelButton?.addEventListener('click', () => settle(false));
+      confirmButton?.addEventListener('click', () => settle(true));
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) settle(false);
+      });
+      document.addEventListener('keydown', onKeyDown);
+      document.body.appendChild(modal);
+      cancelButton?.focus({ preventScroll: true });
+    });
+  }
+
+  /*
+   * Mirrors purchase_feature_early_access: the grant ends at
+   * max(current end, min(now + duration, end of the section access)).
+   */
+  function earlyAccessTimeline(access, key, rule) {
+    const grantedDays = Math.max(1, amount(rule?.duration_days) || 30);
+    const grants = [
+      ...(Array.isArray(access?.earlyAccessGrants) ? access.earlyAccessGrants : []),
+      ...(Array.isArray(access?.earlyAccessUnlocks) ? access.earlyAccessUnlocks : [])
+    ].filter((item) => clean(item?.feature_key || item?.featureKey).toLowerCase() === key);
+    let currentEnd = null;
+    grants.forEach((item) => {
+      const end = futureDate(item?.expires_at);
+      if (end && (!currentEnd || end > currentEnd)) currentEnd = end;
+    });
+    let newEnd = new Date(Date.now() + grantedDays * DAY_MS);
+    let capped = false;
+    const baseEnd = window.cidSubscriptionUnion?.accessEnd?.(access, key);
+    const baseDate = baseEnd ? futureDate(baseEnd) : null;
+    if (baseDate && baseDate < newEnd) {
+      newEnd = baseDate;
+      capped = true;
+    }
+    if (currentEnd && currentEnd > newEnd) newEnd = currentEnd;
+    return accessTimeline({ currentEnd, newEnd, grantedDays, capped });
+  }
+
   function earlyAccessConfirmation({
     label,
     rule,
@@ -158,8 +326,11 @@
     const normalDatesText = safeDays === 1
       ? dateLabel(firstDate)
       : `${dateLabel(firstDate)} au ${dateLabel(lastDate)}`;
-    const validityDays = Math.max(1, amount(rule?.duration_days) || 30);
-    const validityEnd = validityEndDate(Date.now(), validityDays);
+    const timeline = earlyAccessTimeline(
+      access,
+      clean(rule?.feature_key || rule?.featureKey).toLowerCase(),
+      rule
+    );
 
     return new Promise((resolve) => {
       let settled = false;
@@ -188,16 +359,9 @@
                 availableFromDate ? dateLabel(availableFromDate) : 'immédiatement après confirmation'
               )}</b></li>
               <li>Nombre de jours : <b>${safeDays}</b></li>
-              <li>Validité du droit : <b>${validityDays} jour${validityDays === 1 ? '' : 's'}</b></li>
-              <li>Début de validité : <b>à partir de la confirmation</b></li>
-              <li>Fin prévue : <b>${escapeHtml(validityDateLabel(validityEnd))}</b></li>
             </ul>
-            <small>
-              Le droit est activé immédiatement après la confirmation du
-              paiement. La date de fin réelle est enregistrée par le serveur
-              selon la durée configurée.
-            </small>
           </div>
+          ${timelineMarkup(timeline)}
           <dl class="cid-unlock-confirmation__summary">
             <div>
               <dt>Coût de l’anticipation</dt>
@@ -397,6 +561,40 @@
           notice: `Solde insuffisant : il vous manque ${formatAmount(required - current)} ${currencyLabel(currency)}.`,
         });
         return { ok: false, insufficientBalance: true };
+      }
+
+      if (details.confirmTimeline === true) {
+        // Mirrors purchase_feature_unlock: an active grant is prolonged from
+        // its own end date, otherwise the access starts at the confirmation.
+        const grant = (Array.isArray(access?.featureUnlocks) ? access.featureUnlocks : [])
+          .find((item) => (
+            clean(item?.feature_key || item?.featureKey).toLowerCase() === key
+            && (!item?.expires_at || Date.parse(item.expires_at) > Date.now())
+          )) || null;
+        const unlimited = Boolean(grant && !grant.expires_at);
+        const currentEnd = grant?.expires_at ? futureDate(grant.expires_at) : null;
+        const duration = Math.max(1, amount(rule.duration_days) || 30);
+        const isRenewal = Boolean(currentEnd) || details.isRenewal === true;
+        const label = clean(details.label, rule.display_name || key);
+        const confirmed = await timelineConfirmation({
+          title: `${isRenewal ? 'Prolonger' : 'Activer'} « ${label} »`,
+          intro: isRenewal
+            ? 'La durée est ajoutée à la fin de votre accès actuel, sans interruption.'
+            : 'L’accès commence dès la confirmation.',
+          timeline: accessTimeline({
+            currentEnd,
+            unlimited,
+            newEnd: unlimited ? null : validityEndDate(currentEnd || Date.now(), duration),
+            grantedDays: duration
+          }),
+          costText: `${formatAmount(required)} ${currencyLabel(currency, required !== 1)}`,
+          balanceText: `${formatAmount(current)} ${currencyLabel(currency, current !== 1)}`,
+          afterText: `${formatAmount(current - required)} ${currencyLabel(currency, current - required !== 1)}`,
+          enoughBalance: true,
+          confirmLabel: isRenewal ? 'Confirmer la prolongation' : 'Confirmer l’activation',
+          trigger: details.trigger
+        });
+        if (!confirmed) return { ok: false, cancelled: true };
       }
 
       const response = await bridge.client.functions.invoke('subscription-access', {
@@ -721,16 +919,27 @@
           && Date.parse(samePlan.expires_at) > Date.now()
           ? new Date(samePlan.expires_at)
           : null;
-        const validityStart = currentExpiry
-          ? `après la fin de l’accès actuel (${validityDateLabel(currentExpiry)})`
-          : 'à partir de la confirmation';
+        // Same rule as purchase_subscription_plan: an active plan is
+        // prolonged from its own end date, otherwise from the confirmation.
         const validityEnd = validityEndDate(currentExpiry || Date.now(), duration);
-        const confirmed = window.confirm(
-          `${details.isRenewal ? 'Prolonger' : 'Activer'} « ${label} » pour ${price} pendant ${duration} jour${duration > 1 ? 's' : ''}.\n\n` +
-          `Début de validité : ${validityStart}.\n` +
-          `Fin prévue : ${validityDateLabel(validityEnd)}.\n\n` +
-          'Confirmer le déblocage ?'
-        );
+        const isRenewal = Boolean(currentExpiry) || details.isRenewal === true;
+        const confirmed = await timelineConfirmation({
+          title: `${isRenewal ? 'Prolonger' : 'Activer'} « ${label} »`,
+          intro: isRenewal
+            ? 'La durée est ajoutée à la fin de votre accès actuel, sans interruption.'
+            : 'L’accès commence dès la confirmation.',
+          timeline: accessTimeline({
+            currentEnd: currentExpiry,
+            newEnd: validityEnd,
+            grantedDays: duration
+          }),
+          costText: price,
+          balanceText: `${formatAmount(current)} ${currencyLabel(currency, current !== 1)}`,
+          afterText: `${formatAmount(current - required)} ${currencyLabel(currency, current - required !== 1)}`,
+          enoughBalance: current >= required,
+          confirmLabel: isRenewal ? 'Confirmer la prolongation' : 'Confirmer l’activation',
+          trigger: details.trigger
+        });
         if (!confirmed) return { ok: false, cancelled: true };
       }
 

@@ -227,7 +227,7 @@ html.cid-css-missing button{max-width:100%}
 <script type="module" src="/src/services/supabaseClient.js"></script>
 <script type="module" src="/src/services/social-repository.js"></script>
 <script src="/src/services/feature-access.js?feature-access-session-v5-stable"></script>
-<script src="/src/services/access-actions.js?access-actions-cumulative-v2"></script>
+<script src="/src/services/access-actions.js?access-actions-timeline-v3"></script>
 <script src="/src/services/early-access-ui.js?anticipation-v2"></script>
 <script src="/src/shared/unlock-feedback.js"></script>
 <script src="/src/auth/message-repository.js"></script>
@@ -247,7 +247,7 @@ html.cid-css-missing button{max-width:100%}
 <script src="/src/shared/social-auth-gate.js"></script>
 <script src="/src/shared/header-polish.js" defer></script>
 
-<script type="module" src="/src/croix/redCrossService.js?cross-geometry-scale-v2-official"></script>
+<script type="module" src="/src/croix/redCrossService.js?cross-geometry-scale-v3-reset"></script>
 <script src="/src/shared/i18n.js"></script>
 <!-- Export only: never let an optional CDN library hold DOMContentLoaded. -->
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" async></script>
@@ -258,9 +258,9 @@ html.cid-css-missing button{max-width:100%}
 <script type="module" src="/src/shared/route-persistence.js?route-persistence-v3-result-route"></script>
 <script type="module" src="/src/shared/view-transition.js"></script>
 <script type="module" src="/src/shared/dedicated-view-shell.js"></script>
-<script type="module" src="/src/shared/categories-view.js?navigation-v11-stable-rejected"></script>
-<script type="module" src="/src/shared/anticipation-view.js?anticipation-v18-links"></script>
-<script type="module" src="/src/shared/croix-section.js?history-local-first-v6-single-counter"></script>
+<script type="module" src="/src/shared/categories-view.js?navigation-v12-home-reset"></script>
+<script type="module" src="/src/shared/anticipation-view.js?anticipation-v19-timeline"></script>
+<script type="module" src="/src/shared/croix-section.js?history-local-first-v7-date-reset"></script>
 <script type="module" src="/src/shared/publication-history-view.js?publication-history-v12-uniform-mould"></script>
 <script type="module" src="/src/shared/affichageSecurise.js"></script>
 <script type="module" src="/src/tableaux/tableaux-view.js?tableaux-unified-v11-renew"></script>
@@ -1368,7 +1368,7 @@ window.preloadSiteAssets = (function(){
         // also perform a safe redCrossService fetchAndApply if available to apply canonical cross in background
         const redCrossPromise = shouldWarmCross ? (async () => {
           try {
-            const mod = await importWithTimeout('/src/croix/redCrossService.js?cross-geometry-scale-v2-official', 9000);
+            const mod = await importWithTimeout('/src/croix/redCrossService.js?cross-geometry-scale-v3-reset', 9000);
             if (mod && mod.ok && mod.module && typeof mod.module.fetchAndApply === 'function') {
               await Promise.race([mod.module.fetchAndApply(), new Promise(res => setTimeout(res,10000))]);
             }
@@ -1649,7 +1649,7 @@ window.preloadSiteAssets = (function(){
         } else {
           // dynamic import fallback
           try {
-            const mod = await import('/src/croix/redCrossService.js?cross-geometry-scale-v2-official');
+            const mod = await import('/src/croix/redCrossService.js?cross-geometry-scale-v3-reset');
             if (mod && typeof mod.fetchAndApply === 'function') {
               await mod.fetchAndApply();
             }

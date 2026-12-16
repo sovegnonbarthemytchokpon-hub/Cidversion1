@@ -565,9 +565,12 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         const result = await callGlobal('cidUnlockFeature', key, {
           label: labelFor(rule),
           requiredStars: Number(featureRule?.required_stars) || 0,
-          requiredTokens: Number(featureRule?.required_tokens) || 0
+          requiredTokens: Number(featureRule?.required_tokens) || 0,
+          confirmTimeline: true,
+          trigger: individualButton
         });
-        if (!result?.ok && !result?.requiresAuth && !result?.insufficientBalance) {
+        if (!result?.ok && !result?.requiresAuth && !result?.insufficientBalance
+          && !result?.cancelled && !result?.pending) {
           window.alert(result?.error || 'Achat individuel impossible.');
         }
         if (result?.ok) {
@@ -1799,15 +1802,14 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         featureKey: key
       });
     } else if (individual && typeof window.cidUnlockFeature === 'function') {
-      const confirmed = window.confirm(
-        ti(
-          'anticipation.extendIndividualConfirm',
-          { label },
-          `Prolonger votre accès « ${label} » ? Le coût configuré sera débité de votre solde.`
-        )
-      );
-      if (!confirmed) return { ok: false, cancelled: true };
-      result = await callGlobal('cidUnlockFeature', key, { label, isRenewal: true });
+      // The confirmation (current end, +duration, total, new expiry) is
+      // shown by cidUnlockFeature before the debit.
+      result = await callGlobal('cidUnlockFeature', key, {
+        label,
+        isRenewal: true,
+        confirmTimeline: true
+      });
+      if (result?.cancelled) return { ok: false, cancelled: true };
     } else {
       // Nothing renewable is attached to this programme any more: re-read
       // the card so it shows the right action for the current access.
@@ -1923,6 +1925,10 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
               const lastDate = currentEarlyDays > 0
                 ? addIsoDays(programmeNormalDate, currentEarlyDays)
                 : normalDate;
+              const grantEnd = Date.parse(earlyAccessGrant(access, key)?.expires_at || '');
+              const validity = Number.isFinite(grantEnd) && grantEnd > Date.now()
+                ? ` Accès anticipé actif jusqu’au ${dateLabel(new Date(grantEnd).toISOString())}.`
+                : '';
               return {
                 ok: false,
                 info: true,
@@ -1930,7 +1936,7 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
                   'anticipation.alreadyFull',
                   { date: dateLabel(lastDate) },
                   `Votre anticipation couvre déjà toutes les dates disponibles (jusqu’au ${dateLabel(lastDate)}).`
-                )
+                ) + validity
               };
             }
         })

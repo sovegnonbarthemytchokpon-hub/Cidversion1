@@ -1,5 +1,8 @@
 [build]
   publish = "."
+  # Stamps a unique release id into the Service Worker on every deploy so
+  # installed PWAs update automatically (see scripts/stamp-release.mjs).
+  command = "node scripts/stamp-release.mjs"
 
 [[headers]]
   for = "/service-worker.js"

@@ -8,15 +8,18 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v44-tableaux-local-first';
+  // Stamped on every deploy by /scripts/stamp-release.mjs, together with
+  // the same value in /service-worker.js: both names always match.
+  const CIDMAP_RELEASE = 'dev';
+  const APP_VERSION = 'v45-auto-release';
   const VERSION_KEY = 'cidmap:app-version';
-  // Must equal CACHE_NAME in /service-worker.js (cidmap-cache-v61-anticipe-actions).
-  const CURRENT_SW_CACHE = 'cidmap-cache-v61-anticipe-actions';
+  // Must equal CACHE_NAME in /service-worker.js.
+  const CURRENT_SW_CACHE = `cidmap-cache-v62-anticipe-home-card-${CIDMAP_RELEASE}`;
   // Long-lived image cache owned by the worker (never holds code).
   const KEPT_CACHES = ['cidmap-images-v1'];
   // The only stylesheets the application document may load.
   const CURRENT_STYLESHEETS = {
-    '/src/styles/app.css': 'unified-v13-anticipe-actions'
+    '/src/styles/app.css': 'unified-v14-anticipe-home-card'
   };
 
   const OLD_LOCAL_STORAGE = [
@@ -55,7 +58,7 @@
   // account and publication data must continue through their existing access
   // checks and local-first repositories.
   const STATIC_ASSETS = [
-    '/src/styles/app.css?v=unified-v13-anticipe-actions',
+    '/src/styles/app.css?v=unified-v14-anticipe-home-card',
     '/src/styles/auth-frame.css?v=unified-v2-clean',
     '/src/shared/images/squirrel-red-mask.png',
     '/src/shared/images/squirrel-croix-192.png',
@@ -136,6 +139,10 @@
   async function warmStaticAssets() {
     if (!('caches' in window)) return;
     try {
+      // Only the worker creates the release cache. Opening it from the page
+      // would create an empty cache under a name the worker may not use yet,
+      // and the purge below would then delete the worker's real cache.
+      if (!(await caches.has(CURRENT_SW_CACHE))) return;
       const cache = await caches.open(CURRENT_SW_CACHE);
       await Promise.all(STATIC_ASSETS.map(async (path) => {
         const url = new URL(path, location.origin).href;

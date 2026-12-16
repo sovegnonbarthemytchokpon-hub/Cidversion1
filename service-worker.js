@@ -1,8 +1,13 @@
-// Release version. Bump on EVERY deployment that changes front-end files:
-// the byte change makes installed PWAs fetch, install and activate the new
-// worker, which then purges every older cidmap-cache-* entry.
-// Keep in sync with CURRENT_SW_CACHE in /src/shared/cache-lifecycle.js.
-const SW_VERSION = 'v61-anticipe-actions';
+// Release version. Two parts:
+//  - the `v62-…` prefix: bumped by hand when the precache list changes;
+//  - CIDMAP_RELEASE: stamped automatically on EVERY Netlify deploy by
+//    /scripts/stamp-release.mjs (commit + deploy id). The byte change makes
+//    installed PWAs fetch, install and activate the new worker on each
+//    deployment — even when nobody bumped a version by hand — which then
+//    purges every older cidmap-cache-* entry (old HTML, JS, CSS, visuals).
+// The same stamp is written into /src/shared/cache-lifecycle.js.
+const CIDMAP_RELEASE = 'dev';
+const SW_VERSION = `v62-anticipe-home-card-${CIDMAP_RELEASE}`;
 const CACHE_NAME = `cidmap-cache-${SW_VERSION}`;
 const DOCUMENT_NETWORK_TIMEOUT_MS = 3500;
 const NETWORK_TIMEOUT_MS = 1400;
@@ -15,7 +20,7 @@ const CODE_NETWORK_TIMEOUT_MS = 3000;
 // can afford to wait for the full stylesheet on a slow mobile network.
 const INSTALL_NETWORK_TIMEOUT_MS = 20000;
 const CODE_PATH = /\.(?:css|mjs|js|html?)$/i;
-const APP_CSS = '/src/styles/app.css?v=unified-v13-anticipe-actions';
+const APP_CSS = '/src/styles/app.css?v=unified-v14-anticipe-home-card';
 
 // The current shell, styles, fonts, and images are precached. The remaining
 // scripts are cached as they are requested and are also warmed here where
@@ -38,7 +43,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/images/app-icon-192.png',
   '/src/shared/images/app-icon-512.png',
   '/sfx/like-confirmation.wav', '/sfx/unlock-success.wav',
-  '/src/shared/cache-lifecycle.js?cache-lifecycle-v53',
+  '/src/shared/cache-lifecycle.js?cache-lifecycle-v54-auto-release',
   '/src/shared/translation.js?language-session-v5',
   '/src/shared/persistent-cache.js?persistent-cache-v40',
   '/src/shared/display-settings.js?display-settings-v1',
@@ -59,7 +64,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/splash-squirrel.js?squirrel-v4',
   '/src/croix/downloadCross.js', '/src/shared/security.js',
   '/src/auth/user-stats.js', '/src/auth/supabase-config.js',
-  '/src/shared/pwa-register.js?pwa-update-v5-auto-resume', '/src/services/supabaseClient.js',
+  '/src/shared/pwa-register.js?pwa-update-v6-auto-release', '/src/services/supabaseClient.js',
   '/src/services/social-repository.js',
   '/src/services/subscription-union.js?subscription-union-v1',
   '/src/shared/programme-sync.js?programme-sync-v2-elapsed',
@@ -85,7 +90,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/route-persistence.js?route-persistence-v3-result-route',
   '/src/shared/view-transition.js', '/src/shared/dedicated-view-shell.js',
   '/src/shared/categories-view.js?navigation-v11-stable-rejected',
-  '/src/shared/anticipation-view.js?anticipation-v16-actions',
+  '/src/shared/anticipation-view.js?anticipation-v17-home-card',
   '/src/shared/croix-section.js?history-local-first-v6-single-counter',
   '/src/shared/publication-history-view.js?publication-history-v12-uniform-mould',
   '/src/shared/affichageSecurise.js',

@@ -1760,6 +1760,97 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     }) || `<div class="anticipation-fallback-publication"><strong>${escapeHtml(title)}</strong>${media}</div>`;
   }
 
+  /*
+   * « Prolonger » for an access that already includes the anticipation:
+   * renew in place the very plan (or individual grant) that opens THIS
+   * programme. The visitor stays on Anticipé — never the general offers
+   * list nor Tableaux — and the card re-reads its access right away.
+   */
+  function accessEndLabel(access, key) {
+    const end = window.cidSubscriptionUnion?.accessEnd?.(access, key);
+    if (end === null) return '';
+    return end ? dateLabel(end) : '';
+  }
+
+  async function extendDirectAccess(access, key, date, rule, setFeedback) {
+    if (window.cidIsAdmin === true) {
+      return {
+        ok: false,
+        info: true,
+        error: t('anticipation.adminUnlimited', 'Accès administrateur : aucune prolongation nécessaire.')
+      };
+    }
+    const liveAccess = await Promise.resolve(
+      callGlobalMethod('cidFeatureAccess', 'refresh')
+    ).catch(() => null);
+    const current = liveAccess && typeof liveAccess === 'object' ? liveAccess : access;
+    const union = window.cidSubscriptionUnion;
+    // Latest-expiring plan covering this programme: prolonging it is what
+    // actually pushes the end of this access further.
+    const plan = union?.coveringPlans?.(current, key)?.[0] || null;
+    const individual = activeIndividualFeatureGrant(current, key);
+    const label = labelFor(rule || { feature_key: key });
+    let result = null;
+    if (plan?.slug && typeof window.cidPurchaseSubscriptionPlan === 'function') {
+      result = await callGlobal('cidPurchaseSubscriptionPlan', plan.slug, {
+        isRenewal: true,
+        source: 'anticipation',
+        featureKey: key
+      });
+    } else if (individual && typeof window.cidUnlockFeature === 'function') {
+      const confirmed = window.confirm(
+        ti(
+          'anticipation.extendIndividualConfirm',
+          { label },
+          `Prolonger votre accès « ${label} » ? Le coût configuré sera débité de votre solde.`
+        )
+      );
+      if (!confirmed) return { ok: false, cancelled: true };
+      result = await callGlobal('cidUnlockFeature', key, { label, isRenewal: true });
+    } else {
+      // Nothing renewable is attached to this programme any more: re-read
+      // the card so it shows the right action for the current access.
+      await render({ preserveView: true });
+      return { ok: false, silent: true };
+    }
+    if (!result?.ok) {
+      if (result?.insufficientBalance || result?.requiresAuth || result?.pending) {
+        return { ok: false, silent: true };
+      }
+      return result || { ok: false };
+    }
+    const finalAccess = result.access && typeof result.access === 'object'
+      ? result.access
+      : null;
+    if (finalAccess) callGlobalMethod('cidFeatureAccess', 'adopt', finalAccess);
+    priorityPublication = { key, date: String(date || '').slice(0, 10) };
+    payloadCache.delete(`${currentIdentity()}:${key}:${date}`);
+    await render({ preserveView: true });
+    focusPriorityPublication();
+    const until = accessEndLabel(
+      finalAccess || callGlobalMethod('cidFeatureAccess', 'state') || current,
+      key
+    );
+    const message = until
+      ? ti('anticipation.extendedUntil', { date: until }, `Accès prolongé jusqu’au ${until}.`)
+      : t('anticipation.extended', 'Accès prolongé.');
+    // The card was re-rendered: announce on the fresh card when possible.
+    const freshFeedback = Array.from(
+      get(MOUNT_ID)?.querySelectorAll('[data-anticipation-feature]') || []
+    ).find((element) => (
+      element.dataset.anticipationFeature === key
+      && String(element.dataset.publicationDate || '').slice(0, 10)
+        === String(date || '').slice(0, 10)
+    ))?.querySelector('.anticipation-action-feedback');
+    if (freshFeedback) {
+      freshFeedback.textContent = message;
+      freshFeedback.classList.remove('is-error');
+    } else {
+      setFeedback?.(message);
+    }
+    return { ok: true };
+  }
+
   function activationActive(key) {
     const entry = readActivations()[key];
     return Boolean(entry && Date.parse(entry.expiresAt || '') > Date.now());
@@ -1810,14 +1901,9 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       return {
         action: cardActionControl({
           isExtension: true,
-          onAction: async () => {
-            if (typeof window.showOffersView === 'function') {
-              window.showOffersView();
-              return { ok: true };
-            }
-            callGlobal('showProfileView');
-            return { ok: true };
-          }
+          onAction: (button, setFeedback) => extendDirectAccess(
+            access, key, date, rule, setFeedback
+          )
         })
       };
     }
@@ -1947,26 +2033,46 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         payload = null;
       }
     }
-    card.className = payload
-      ? 'anticipation-unlocked-publication anticipation-publication-modal'
-      : `anticipation-post anticipation-publication-modal${unlocked ? ' is-unlocked' : ' is-locked'}`;
-    card.innerHTML = socialPostMarkup(key, date, payload);
-    const post = card.querySelector('.cid-fb-post') || card;
+    /*
+     * The card IS the Accueil publication (`.cid-fb-post`): same DOM, same
+     * frame, same day-coloured border. No extra wrapper frame around it, so
+     * the Accueil feed CSS applies unchanged and no empty box is left.
+     */
+    const template = document.createElement('template');
+    template.innerHTML = socialPostMarkup(key, date, payload).trim();
+    const homePost = template.content.querySelector('.cid-fb-post');
+    let post = card;
+    if (homePost) {
+      post = homePost;
+      post.classList.add('anticipation-home-post', unlocked ? 'is-unlocked' : 'is-locked');
+      post.dataset.anticipationFeature = key;
+      post.dataset.publicationDate = normalDate;
+      if (savedUnlock?.unlocked_at) {
+        post.dataset.anticipatedAt = savedUnlock.unlocked_at;
+      }
+    } else {
+      card.replaceChildren(template.content);
+    }
     post.dataset.anticipationLocked = String(!unlocked);
     if (payload) {
       // In-memory: opens the daily renderer for this validated publication.
-      card.__cidAnticipationPayload = payload;
+      post.__cidAnticipationPayload = payload;
     }
     if (key === 'croix') {
-      mountCanonicalCrossPreview(card, publicationInfo(date), payload);
+      mountCanonicalCrossPreview(post, publicationInfo(date), payload);
     }
-    const body = document.createElement('div');
-    body.className = 'anticipation-post-body';
-    const footer = post.querySelector('.cid-fb-actions');
-    if (footer) footer.insertAdjacentElement('beforebegin', body);
-    else post.appendChild(body);
-    appendControls(post, body, controls());
-    return card;
+    const controlsResult = controls();
+    if (controlsResult.block || controlsResult.note) {
+      const body = document.createElement('div');
+      body.className = 'anticipation-post-body';
+      const footer = post.querySelector('.cid-fb-actions');
+      if (footer) footer.insertAdjacentElement('beforebegin', body);
+      else post.appendChild(body);
+      appendControls(post, body, controlsResult);
+    } else {
+      appendControls(post, null, controlsResult);
+    }
+    return post;
   }
 
   async function hydrateSocialPosts(feed) {
@@ -2258,6 +2364,17 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
      */
     const patchCardInPlace = (target, fresh) => {
       if (!target || !fresh) return fresh;
+      /*
+       * An Accueil publication card is swapped as a whole: the shared feed
+       * painters (Croix, likes) keep a reference to the post element itself,
+       * so moving only its children would leave them painting a detached
+       * node.
+       */
+      if (fresh.classList?.contains('anticipation-home-post')) {
+        if (target !== fresh && target.isConnected) target.replaceWith(fresh);
+        window.cidComponentRuntime?.mark?.(fresh, { type: 'anticipation' });
+        return fresh;
+      }
       target.className = fresh.className;
       Array.from(fresh.attributes || []).forEach((attribute) => {
         if (attribute.name === 'class') return;

@@ -19,7 +19,7 @@
   const KEPT_CACHES = ['cidmap-images-v1'];
   // The only stylesheets the application document may load.
   const CURRENT_STYLESHEETS = {
-    '/src/styles/app.css': 'unified-v14-anticipe-home-card'
+    '/src/styles/app.css': 'unified-v15-anticipe-links'
   };
 
   const OLD_LOCAL_STORAGE = [
@@ -58,7 +58,7 @@
   // account and publication data must continue through their existing access
   // checks and local-first repositories.
   const STATIC_ASSETS = [
-    '/src/styles/app.css?v=unified-v14-anticipe-home-card',
+    '/src/styles/app.css?v=unified-v15-anticipe-links',
     '/src/styles/auth-frame.css?v=unified-v2-clean',
     '/src/shared/images/squirrel-red-mask.png',
     '/src/shared/images/squirrel-croix-192.png',

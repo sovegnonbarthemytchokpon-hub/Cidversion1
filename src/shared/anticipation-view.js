@@ -716,7 +716,8 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     const text = label || (isExtension
       ? t('anticipation.extend', 'Prolonger')
       : t('anticipation.anticipate', 'Anticiper'));
-    button.innerHTML = `${isExtension ? ACTION_ICONS.extend : ACTION_ICONS.anticipate}<span>${escapeHtml(text)}</span>`;
+    // Plain text link (same size as « J'aime »), no icon and no pill.
+    button.innerHTML = `<span>${escapeHtml(text)}</span>`;
     button.setAttribute('aria-label', text);
     const feedback = document.createElement('span');
     feedback.className = 'anticipation-action-feedback';
@@ -2054,6 +2055,11 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
       card.replaceChildren(template.content);
     }
     post.dataset.anticipationLocked = String(!unlocked);
+    if (!unlocked && hasDirectAccess) {
+      // The plan already includes the anticipation: a tap on the card
+      // reveals the publication, then opens its section.
+      post.__cidAnticipationReveal = () => revealDirectPublication(access, key, date);
+    }
     if (payload) {
       // In-memory: opens the daily renderer for this validated publication.
       post.__cidAnticipationPayload = payload;
@@ -2107,40 +2113,99 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
     feed.dataset.anticipationActionsWired = 'true';
     feed.addEventListener('click', (event) => {
       /*
-       * Tapping the coloured "Programme du jour" banner of an unlocked
-       * Matrice / Boules rejetées card opens the dedicated view, exactly
-       * like "Voir plus" on the daily publication.
+       * « Voir plus » or a tap anywhere on the publication visual (Croix,
+       * Matrice or Boules rejetées banner) opens the matching section at the
+       * anticipated programme date, like the Accueil feed does for today.
        */
-      const banner = event.target.closest(
-        '.cid-fb-daily-publication-media, .cid-fb-configured-publication-media'
-      );
-      if (banner && feed.contains(banner)) {
-        const bannerPost = banner.closest('.cid-fb-post');
-        if (bannerPost && openDailyRenderer(bannerPost)) {
-          event.preventDefault();
-          return;
-        }
-      }
-      const button = event.target.closest('.cid-fb-more-button');
-      if (!button || !feed.contains(button)) return;
-      const post = button.closest('.cid-fb-post');
-      if (!post) return;
-      if (openDailyRenderer(post)) return;
-      const details = post.querySelector('[data-anticipation-result]');
-      if (!details) {
-        post.querySelector('.anticipation-post-body')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center'
-        });
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest('.cid-fb-actions, .anticipation-card-action, .anticipation-post-body, [data-anticipation-individual], [data-anticipation-collective]')) {
         return;
       }
-      const opening = details.hidden;
-      details.hidden = !opening;
-      post.classList.toggle('is-result-open', opening);
-      button.textContent = opening ? 'Masquer' : 'Voir plus';
-      if (opening) {
-        details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
+      const trigger = target.closest('.cid-fb-more-button, .cid-fb-media, .anticipation-cross-canonical-shell');
+      if (!trigger || !feed.contains(trigger)) return;
+      const post = trigger.closest('.cid-fb-post');
+      if (!post) return;
+      const card = post.closest('[data-anticipation-feature]');
+      if (String(card?.dataset?.anticipationFeature || '').startsWith('tableaux-')) return;
+      event.preventDefault();
+      openAnticipatedSection(post);
+    });
+  }
+
+  /*
+   * Open the dedicated section of an anticipated publication at its own
+   * programme date. Matrice / Boules rejetées use the validated payload
+   * already loaded for the card when available (same renderer, no extra
+   * request); otherwise — and always for the Croix — the section is opened
+   * with the anticipated date, exactly like « Voir plus » on Accueil.
+   */
+  function openAnticipatedSection(post) {
+    const card = post.closest('[data-anticipation-feature]');
+    const key = contentKeyOf(card?.dataset?.anticipationFeature || '');
+    const date = String(card?.dataset?.publicationDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    if (card?.dataset?.anticipationLocked === 'true'
+      && typeof card.__cidAnticipationReveal === 'function') {
+      const reveal = card.__cidAnticipationReveal;
+      Promise.resolve(reveal()).then((result) => {
+        if (!result?.ok) return;
+        const fresh = Array.from(
+          get(MOUNT_ID)?.querySelectorAll('[data-anticipation-feature]') || []
+        ).find((element) => (
+          contentKeyOf(element.dataset.anticipationFeature || '') === key
+          && String(element.dataset.publicationDate || '').slice(0, 10) === date
+          && element.dataset.anticipationLocked !== 'true'
+        ));
+        if (fresh) openAnticipatedSection(fresh);
+      }).catch(() => {});
+      return true;
+    }
+    if (card?.dataset?.anticipationLocked === 'true') {
+      // Not anticipated yet: point to the « Anticiper » action instead of
+      // opening a section whose data is still locked.
+      const action = card.querySelector(
+        '.anticipation-card-action-button, [data-anticipation-individual]'
+      );
+      action?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      action?.focus?.({ preventScroll: true });
+      return false;
+    }
+    if (openDailyRenderer(post)) return true;
+    if (key === 'croix' && typeof window.showCroixView === 'function') {
+      callGlobal('showCroixView', { date, updateHistory: true });
+      return true;
+    }
+    if (key === 'matrice' && typeof window.showMatriceView === 'function') {
+      callGlobal('showMatriceView', { date, updateHistory: true });
+      return true;
+    }
+    if (key === 'boules-rejetees' && typeof window.showRejectedView === 'function') {
+      callGlobal('showRejectedView', { date, updateHistory: true });
+      return true;
+    }
+    return false;
+  }
+
+  /*
+   * The Croix copy is painted while the card is still detached. If the
+   * canonical Croix was not available at that moment, paint it again once
+   * the card is in the page so the visual is never left empty.
+   */
+  function ensureCrossVisuals(feed) {
+    feed.querySelectorAll('[data-anticipation-feature]').forEach((card) => {
+      if (contentKeyOf(card.dataset.anticipationFeature || '') !== 'croix') return;
+      const painted = card.querySelector(
+        '.cid-fb-home-history-cross, .anticipation-cross-canonical-slot > #redCross'
+      );
+      if (painted) return;
+      try {
+        mountCanonicalCrossPreview(
+          card,
+          publicationInfo(card.dataset.publicationDate),
+          card.__cidAnticipationPayload || null
+        );
+      } catch (_) {}
     });
   }
 
@@ -2414,7 +2479,9 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
         if (placeholders[index]?.isConnected) placeholders[index].replaceWith(card);
       });
     }
+    ensureCrossVisuals(feed);
     await hydrateSocialPosts(feed);
+    ensureCrossVisuals(feed);
   }
 
   async function render(options = {}) {

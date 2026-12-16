@@ -25892,48 +25892,48 @@ body.categories-active .cid-home-tableaux-shortcuts { display: none; }
   min-width: 0;
   margin-inline-start: auto;
 }
+/* « Anticiper » / « Prolonger »: a plain text link with the same size and
+   line height as « J'aime », aligned right on the footer row. No coloured
+   background, no pill, no large padding. */
 #anticipationViewMount .anticipation-card-action-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  box-sizing: border-box;
-  min-width: 0;
-  max-width: 100%;
-  height: 40px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 999px;
-  background: #1464d2;
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(20, 100, 210, .22);
-  cursor: pointer;
-  font: 800 15px/1 'Noto Sans', sans-serif;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--cid-post-accent-text, #1464d2) !important;
+  font: inherit !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  text-decoration: none !important;
   white-space: nowrap;
+  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color .15s ease, transform .1s ease;
 }
 #anticipationViewMount .anticipation-card-action-button span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #anticipationViewMount .anticipation-card-action-button svg {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  display: none !important;
 }
-#anticipationViewMount .anticipation-card-action-button:hover:not(:disabled),
+#anticipationViewMount .anticipation-card-action-button:hover:not(:disabled) span,
+#anticipationViewMount .anticipation-card-action-button:focus-visible span {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 #anticipationViewMount .anticipation-card-action-button:focus-visible {
-  background: #0d4fae;
   outline: 0;
-}
-#anticipationViewMount .anticipation-card-action-button:active:not(:disabled) {
-  transform: scale(.97);
 }
 #anticipationViewMount .anticipation-card-action-button:disabled {
   cursor: wait;
@@ -25968,8 +25968,25 @@ body.categories-active .cid-home-tableaux-shortcuts { display: none; }
 }
 @media (max-width: 360px) {
   #anticipationViewMount .anticipation-card-action-button {
-    height: 36px;
-    padding: 0 14px;
-    font-size: 14px;
+    padding: 0 9px !important;
+    font-size: 13px !important;
   }
+}
+
+/* Anticipé is a dedicated view: the global rule that hides the live
+   #redCross on dedicated views must not hide the Croix copy painted inside
+   the Anticipé card (it was left as an empty white box). */
+body[data-cid-dedicated-view] #anticipationViewMount .cid-fb-cross-history-visual > #redCross,
+body[data-cid-dedicated-view] #anticipationViewMount .anticipation-cross-canonical-slot > #redCross,
+#anticipationViewMount .cid-fb-cross-history-visual > #redCross,
+#anticipationViewMount .anticipation-cross-canonical-slot > #redCross {
+  display: flex !important;
+  visibility: visible !important;
+}
+
+/* The whole publication visual opens its section. */
+#anticipationViewMount .anticipation-home-post .cid-fb-media,
+#anticipationViewMount .anticipation-home-post .cid-fb-more-button {
+  cursor: pointer;
+  pointer-events: auto;
 }

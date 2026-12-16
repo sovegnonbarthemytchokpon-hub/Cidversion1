@@ -20,7 +20,7 @@ const CODE_NETWORK_TIMEOUT_MS = 3000;
 // can afford to wait for the full stylesheet on a slow mobile network.
 const INSTALL_NETWORK_TIMEOUT_MS = 20000;
 const CODE_PATH = /\.(?:css|mjs|js|html?)$/i;
-const APP_CSS = '/src/styles/app.css?v=unified-v14-anticipe-home-card';
+const APP_CSS = '/src/styles/app.css?v=unified-v15-anticipe-links';
 
 // The current shell, styles, fonts, and images are precached. The remaining
 // scripts are cached as they are requested and are also warmed here where
@@ -90,7 +90,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/route-persistence.js?route-persistence-v3-result-route',
   '/src/shared/view-transition.js', '/src/shared/dedicated-view-shell.js',
   '/src/shared/categories-view.js?navigation-v11-stable-rejected',
-  '/src/shared/anticipation-view.js?anticipation-v17-home-card',
+  '/src/shared/anticipation-view.js?anticipation-v18-links',
   '/src/shared/croix-section.js?history-local-first-v6-single-counter',
   '/src/shared/publication-history-view.js?publication-history-v12-uniform-mould',
   '/src/shared/affichageSecurise.js',

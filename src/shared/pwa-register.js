@@ -5,10 +5,11 @@
  * cache remains usable while registration/update requests are pending or fail.
  *
  * Updates (installed app included):
- *   1. every deployment bumps SW_VERSION in /service-worker.js;
+ *   1. every deployment stamps a new release id into /service-worker.js
+ *      automatically (scripts/stamp-release.mjs, Netlify build command);
  *   2. the browser fetches the worker without HTTP cache (updateViaCache:
  *      'none' + Cache-Control: no-cache) at startup, when the app returns to
- *      the foreground (at most every 15 min), on reconnection and hourly;
+ *      the foreground (at most every 5 min), on reconnection and hourly;
  *   3. the new worker installs, skips waiting, purges older caches and
  *      claims the open windows;
  *   4. the page reloads once, cleanly, onto the new release — immediately if
@@ -27,7 +28,7 @@
   if (!('serviceWorker' in navigator)) return;
   if (window.__cidPwaRegistrationPromise) return;
 
-  const UPDATE_CHECK_MIN_INTERVAL_MS = 15 * 60 * 1000;
+  const UPDATE_CHECK_MIN_INTERVAL_MS = 5 * 60 * 1000;
   const HOURLY_MS = 60 * 60 * 1000;
   const RELOAD_GUARD_KEY = 'cidmap:sw-reloaded-at';
   const hadController = Boolean(navigator.serviceWorker.controller);

@@ -10859,14 +10859,15 @@ body[data-cid-dedicated-view="anticipe"].anticipation-active
   padding-bottom: 12px;
 }
 
+/* Cards stack like the Accueil feed: each card carries its own 12px
+   bottom margin (same rule as Accueil), no extra grid gap on top. */
 .anticipation-feed {
-  display: grid;
-  gap: 12px;
+  display: flow-root;
 }
 .anticipation-post {
   width: 96% !important;
   max-width: 800px !important;
-  margin: 0 auto !important;
+  margin: 0 auto 12px !important;
   padding: 0 !important;
   overflow: hidden;
   border: 1px solid #e1e8f2;
@@ -10886,7 +10887,7 @@ body[data-cid-dedicated-view="anticipe"].anticipation-active
 .anticipation-tableaux-publication {
   width: 100%;
   max-width: 800px;
-  margin: 0 auto;
+  margin: 0 auto 12px;
   padding: 0 8px 8px;
   overflow: hidden;
   --anticipation-tableaux-tint: #1769e0;
@@ -11038,7 +11039,7 @@ body.anticipation-active .anticipation-tableaux-scope
   gap: 9px;
   width: 96%;
   min-height: 210px;
-  margin: 0 auto;
+  margin: 0 auto 12px;
   padding: 20px;
   box-sizing: border-box;
   border: 1px solid #e4ebf4;
@@ -17175,18 +17176,21 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
 @keyframes cid-feed-loader-spin {
   to { transform: rotate(360deg); }
 }
-#cid-home-feed .cid-fb-media {
+#cid-home-feed .cid-fb-media,
+#anticipationViewMount .anticipation-feed .cid-fb-media {
   min-width: 0;
   contain: layout paint;
 }
 
-#cid-home-feed .cid-fb-image-media {
+#cid-home-feed .cid-fb-image-media,
+#anticipationViewMount .anticipation-feed .cid-fb-image-media {
   aspect-ratio: 1 / 1;
   min-height: 0;
   overflow: hidden;
   border-radius: var(--cid-feed-media-radius);
 }
-#cid-home-feed .cid-fb-image-media .cid-fb-media-image {
+#cid-home-feed .cid-fb-image-media .cid-fb-media-image,
+#anticipationViewMount .anticipation-feed .cid-fb-image-media .cid-fb-media-image {
   display: block;
   position: relative;
   z-index: 1;
@@ -17197,7 +17201,8 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   aspect-ratio: 1 / 1;
   object-fit: contain;
 }
-#cid-home-feed .cid-fb-image-media::before {
+#cid-home-feed .cid-fb-image-media::before,
+#anticipationViewMount .anticipation-feed .cid-fb-image-media::before {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -17214,15 +17219,19 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   animation: cid-skeleton-shimmer 1.25s linear infinite;
 }
 #cid-home-feed .cid-fb-image-media.cid-fb-image-empty,
-#cid-home-feed .cid-fb-daily-publication-media {
+#anticipationViewMount .anticipation-feed .cid-fb-image-media.cid-fb-image-empty,
+#cid-home-feed .cid-fb-daily-publication-media,
+#anticipationViewMount .anticipation-feed .cid-fb-daily-publication-media {
   min-height: 188px;
 }
-#cid-home-feed .cid-fb-cross-media {
+#cid-home-feed .cid-fb-cross-media,
+#anticipationViewMount .anticipation-feed .cid-fb-cross-media {
   min-height: 0;
   padding-block-start: 0;
   padding-block-end: 4px;
 }
-#cid-home-feed .cid-fb-cross-slot {
+#cid-home-feed .cid-fb-cross-slot,
+#anticipationViewMount .anticipation-feed .cid-fb-cross-slot {
   position: relative;
   flex: 0 0 auto;
   width: min(100%, 380px);
@@ -17233,7 +17242,8 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   border-radius: var(--cid-feed-media-radius);
   isolation: isolate;
 }
-#cid-home-feed .cid-fb-cross-live-host {
+#cid-home-feed .cid-fb-cross-live-host,
+#anticipationViewMount .anticipation-feed .cid-fb-cross-live-host {
   position: relative;
   z-index: 1;
   width: 100%;
@@ -17244,7 +17254,9 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   contain: layout paint;
 }
 #cid-home-feed .cid-fb-cross-live-host > #redCross,
-#cid-home-feed .cid-fb-cross-history-visual > #redCross {
+#anticipationViewMount .anticipation-feed .cid-fb-cross-live-host > #redCross,
+#cid-home-feed .cid-fb-cross-history-visual > #redCross,
+#anticipationViewMount .anticipation-feed .cid-fb-cross-history-visual > #redCross {
   display: flex !important;
   width: 100% !important;
   height: 100% !important;
@@ -17256,7 +17268,8 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   margin: 0 auto !important;
   contain: layout paint;
 }
-#cid-home-feed .cid-fb-cross-slot[aria-busy="true"]::before {
+#cid-home-feed .cid-fb-cross-slot[aria-busy="true"]::before,
+#anticipationViewMount .anticipation-feed .cid-fb-cross-slot[aria-busy="true"]::before {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -17276,12 +17289,15 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   to { background-position: -220% 0; }
 }
 @media (max-width: 480px) {
-  #cid-home-feed .cid-fb-cross-slot {
+  #cid-home-feed .cid-fb-cross-slot,
+  #anticipationViewMount .anticipation-feed .cid-fb-cross-slot {
     width: 100%;
   }
 
   #cid-home-feed .cid-fb-image-media.cid-fb-image-empty,
-  #cid-home-feed .cid-fb-daily-publication-media {
+  #anticipationViewMount .anticipation-feed .cid-fb-image-media.cid-fb-image-empty,
+  #cid-home-feed .cid-fb-daily-publication-media,
+  #anticipationViewMount .anticipation-feed .cid-fb-daily-publication-media {
     min-height: 164px;
   }
 
@@ -17290,7 +17306,9 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
 @media (prefers-reduced-motion: reduce) {
   #cid-feed-loader *,
   #cid-home-feed .cid-fb-image-media::before,
-  #cid-home-feed .cid-fb-cross-slot[aria-busy="true"]::before {
+  #anticipationViewMount .anticipation-feed .cid-fb-image-media::before,
+  #cid-home-feed .cid-fb-cross-slot[aria-busy="true"]::before,
+  #anticipationViewMount .anticipation-feed .cid-fb-cross-slot[aria-busy="true"]::before {
     animation: none !important;
   }
 }
@@ -17611,16 +17629,22 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   min-height: 220px !important;
   contain: layout style;
 }
+/* Reserved height only while a card is still loading: a painted card
+   takes the exact height of its Accueil publication (no empty frame). */
 #anticipationViewMount .anticipation-feed > [data-anticipation-feature] {
-  min-height: 330px !important;
   contain: layout paint style;
 }
+#anticipationViewMount .anticipation-feed > .anticipation-card-placeholder {
+  min-height: 330px !important;
+}
 #anticipationViewMount .anticipation-feed
-  > [data-anticipation-feature^="tableaux-"] {
+  > .anticipation-card-placeholder[data-anticipation-feature^="tableaux-"],
+#anticipationViewMount .anticipation-feed
+  > .anticipation-tableaux-publication {
   min-height: 520px !important;
 }
 #anticipationViewMount .anticipation-feed
-  > [data-anticipation-feature="croix"] {
+  > .anticipation-card-placeholder[data-anticipation-feature="croix"] {
   min-height: 390px !important;
 }
 #tableauxViewContainer [data-tableaux-route],
@@ -17640,7 +17664,9 @@ body[data-cid-dedicated-view="virtual-assistant"] .site-header {
   pointer-events: none !important;
 }
 #cid-home-feed .cid-fb-image-media::before,
+#anticipationViewMount .anticipation-feed .cid-fb-image-media::before,
 #cid-home-feed .cid-fb-cross-slot[aria-busy="true"]::before,
+#anticipationViewMount .anticipation-feed .cid-fb-cross-slot[aria-busy="true"]::before,
 #tableauxViewContainer .color-table td.satellite-cell,
 .cid-publication-history__track,
 .cid-publication-history__card {
@@ -25444,7 +25470,8 @@ html body .cid-fb-post {
   background: #ffffff;
   box-shadow: 0 1px 4px rgba(16, 24, 40, .06);
 }
-html body #cid-home-feed > .cid-fb-post {
+html body #cid-home-feed > .cid-fb-post,
+html body #anticipationViewMount .anticipation-feed > .cid-fb-post {
   overflow: hidden !important;
   width: calc(100% - 16px) !important;
   max-width: 680px !important;
@@ -25538,7 +25565,8 @@ html body .cid-fb-post .cid-fb-more-button:focus-visible {
 }
 
 /* Media: one visual per card, no nested frame around it. */
-html body #cid-home-feed > .cid-fb-post .cid-fb-cross-media {
+html body #cid-home-feed > .cid-fb-post .cid-fb-cross-media,
+html body #anticipationViewMount .anticipation-feed > .cid-fb-post .cid-fb-cross-media {
   width: 100% !important;
   margin: 0 !important;
   padding: 0 10px !important;
@@ -25834,45 +25862,13 @@ body.categories-active .cid-home-tableaux-shortcuts { display: none; }
 .admin-display-table th:not(:first-child), .admin-display-table td:not(:first-child) { text-align: center; width: 92px; }
 .admin-display-table input[type="checkbox"] { width: 20px; height: 20px; }
 
-/* Anticipé · Croix nationale: same form as the Accueil publication. */
-#anticipationViewMount .anticipation-cross-home-media {
-  min-height: 0;
-  padding-block-start: 0;
-  padding-block-end: 4px;
-}
-#anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-slot {
-  position: relative;
-  flex: 0 0 auto;
-  width: min(100%, 380px);
-  min-width: 0;
-  min-height: 0;
-  aspect-ratio: 1 / 1;
-  overflow: hidden;
-  border-radius: var(--cid-feed-media-radius);
-  isolation: isolate;
-}
+/* Anticipé · Croix nationale: the Accueil cross rules above apply; the
+   anticipated card has no live host, so its painted visual is shown. */
 #anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-history-visual {
   display: block;
   flex: 1 1 100%;
   min-width: 0;
   width: 100%;
-}
-#anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-history-visual > #redCross {
-  display: flex !important;
-  width: 100% !important;
-  height: 100% !important;
-  min-width: 0 !important;
-  min-height: 0 !important;
-  max-width: none !important;
-  max-height: none !important;
-  aspect-ratio: 1 / 1 !important;
-  margin: 0 auto !important;
-  contain: layout paint;
-}
-@media (max-width: 480px) {
-  #anticipationViewMount .anticipation-cross-home-media .cid-fb-cross-slot {
-    width: 100%;
-  }
 }
 /* No « Partager » action in Anticipé. */
 #anticipationViewMount .cid-fb-share-toggle,

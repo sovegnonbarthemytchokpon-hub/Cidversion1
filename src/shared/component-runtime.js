@@ -67,6 +67,8 @@
       value: envelope.value,
       savedAt: Number(envelope.savedAt),
       age,
+      // Saved after the latest 16:00 UTC boundary: no new request needed.
+      current: window.cidCycle?.isCurrent?.(Number(envelope.savedAt)) === true,
       stale: age > maxAgeMs
     };
   }
@@ -85,6 +87,8 @@
     memory.set(fullKey, envelope);
     try {
       localStorage.setItem(fullKey, JSON.stringify(envelope));
+      // Background copy into Cache Storage (restored if localStorage is evicted).
+      window.cidCycleCache?.mirror?.(fullKey);
       return true;
     } catch (_) {
       // Private browsing and quota errors must never block a live request.

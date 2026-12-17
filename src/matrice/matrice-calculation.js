@@ -298,7 +298,32 @@ function startMatrixRequest(programmeDate, identity) {
  * currently mounted Matrice state. The Anticipé route uses this adapter so
  * preview data cannot leak into the normal Accueil/Matrice surface.
  */
+/*
+ * Archive reads (programme dates already published, therefore final) go
+ * through the cycle cache: one shared request per date and per 16:00 UTC
+ * cycle, concurrent callers join it, an empty answer is remembered (no
+ * request loop) and a network failure returns the last valid copy instead of
+ * an empty programme. The current and future (Anticipé) dates depend on the
+ * live entitlement and keep their direct request.
+ */
 async function fetchProgrammeForDate(programmeDate) {
+  const date = String(programmeDate || '').slice(0, 10);
+  const cycleCache = window.cidCycleCache;
+  const currentDate = window.cidProgrammeClock?.programmeDateIso?.() || '';
+  if (!cycleCache?.fetch || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    || !currentDate || date >= currentDate) {
+    return fetchProgrammeForDateLive(date);
+  }
+  const result = await cycleCache.fetch(`matrix-date:${date}`, {
+    identity: matrixCacheIdentity(),
+    fetcher: () => fetchProgrammeForDateLive(date),
+    isEmpty: (payload) => !Array.isArray(payload?.results) || !payload.results.length
+  });
+  if (result.value) return result.value;
+  return { results: [], meta: { programmeDate: date } };
+}
+
+async function fetchProgrammeForDateLive(programmeDate) {
   const supabase = await getSupabase();
   const { data, error } = await supabase.functions.invoke(MATRIX_FUNCTION_NAME, {
     body: {
@@ -345,6 +370,12 @@ function revalidateMatrixInBackground(programmeDate, identity) {
   const date = String(programmeDate || '').slice(0, 10);
   const id = `${identity}:${date}`;
   if (!date || revalidatedMatrixDates.has(id) || navigator.onLine === false) return;
+  /*
+   * Cache-First, 16:00 UTC cycle: a copy saved since the latest boundary is
+   * the current publication, so no request is sent before the next 16:00 UTC.
+   */
+  const stored = window.cidPersistentCache?.read?.(`matrix-programmes:${date}`, identity, Infinity);
+  if (stored?.current && Array.isArray(stored.value?.results) && stored.value.results.length) return;
   revalidatedMatrixDates.add(id);
   const sequence = requestSequence;
   invokeCalculateMatrix({ programmeDate: date })

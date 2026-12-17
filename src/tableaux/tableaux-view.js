@@ -864,6 +864,13 @@ import {
   }
   window.addEventListener('online', forgetTableauxAdminAccess);
   window.addEventListener('cid:admin-access-updated', forgetTableauxAdminAccess);
+  // localStorage was evicted and the Cache Storage mirror restored it after
+  // the first paint: show the restored copy instead of the 00 mould.
+  window.addEventListener('cid:data-cache-restored', () => {
+    const view = get(VIEW_ID);
+    if (view?.dataset.mounted !== 'true' || view.dataset.tableauxLocalPaint) return;
+    try { paintFromDevice(); } catch (_) {}
+  });
 
   async function resolveTableauxAdminAccessLive() {
     const expectedUserId = String(window.cidAuthCurrentUserId || '');
@@ -3612,6 +3619,8 @@ import {
 
   function isSnapshotCurrent(snapshot) {
     if (!snapshot?.savedAt || snapshot.payload?.errors?.length) return false;
+    // Shared 16:00 UTC cycle clock (TTL until the next boundary).
+    if (window.cidCycle?.isCurrent) return window.cidCycle.isCurrent(snapshot.savedAt);
     const now = new Date();
     let boundary = Date.UTC(
       now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 16, 0, 0, 0
@@ -3841,11 +3850,15 @@ import {
       return;
     }
     let programs = null;
+    // Last valid copy already on screen (same entitlement set, or the
+    // device copy restricted to what is still valid now).
+    const fallbackSnapshot = snapshot || localSnapshot;
     try {
       const verifiedFeatures = new Set(currentAccessState?.__serverVerifiedTableaux || []);
       const fresh = await loadRemotePrograms(date, currentAccessState, verifiedFeatures);
       if (!date && !fresh?.errors?.length) writeProgramsSnapshot(fresh);
-      programs = mergeWithSnapshot(fresh, snapshot);
+      // A failed or slow key never replaces its cached value with 00.
+      programs = mergeWithSnapshot(fresh, fallbackSnapshot);
       if (programs?.date instanceof Date && !Number.isNaN(programs.date.getTime())) {
         currentDate = programs.date;
       }
@@ -3861,7 +3874,7 @@ import {
     } catch (error) {
       // With a painted snapshot, keep it on screen: offline is not an empty state.
       setRemoteStatus(
-        snapshot
+        fallbackSnapshot
           ? 'Hors ligne : dernières données enregistrées affichées.'
           : 'Calcul indisponible. Vérifiez la connexion Supabase.',
         'error'

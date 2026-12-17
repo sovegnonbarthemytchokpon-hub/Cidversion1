@@ -14,9 +14,11 @@
   const APP_VERSION = 'v45-auto-release';
   const VERSION_KEY = 'cidmap:app-version';
   // Must equal CACHE_NAME in /service-worker.js.
-  const CURRENT_SW_CACHE = `cidmap-cache-v63-release-cache-first-${CIDMAP_RELEASE}`;
-  // Long-lived image cache owned by the worker (never holds code).
-  const KEPT_CACHES = ['cidmap-images-v1'];
+  const CURRENT_SW_CACHE = `cidmap-cache-v64-release-cache-first-${CIDMAP_RELEASE}`;
+  // Long-lived caches that survive releases (they never hold code): the
+  // worker's image cache and the Cache-First data mirror of
+  // /src/shared/persistent-cache.js (last valid publication of each cycle).
+  const KEPT_CACHES = ['cidmap-images-v1', 'cidmap-data-v1'];
   // The only stylesheets the application document may load.
   const CURRENT_STYLESHEETS = {
     '/src/styles/app.css': 'unified-v15-anticipe-links'

@@ -25354,3 +25354,35 @@ body[data-cid-dedicated-view] #anticipationViewMount .anticipation-cross-canonic
   cursor: pointer;
   pointer-events: auto;
 }
+
+/* ------------------------------------------------------------------
+   Mobile rendering budget (Android / iOS) — Tableaux and Anticipé.
+   `will-change` on every satellite cell / NAP value promoted hundreds of
+   compositing layers (GPU memory pressure, janky scrolling and Safari
+   reloads on long Tableaux pages). The highlight animations still run
+   without it. On touch screens the fixed navigation bar is already 96 %
+   opaque: its backdrop blur was recomputed on every scrolled frame for an
+   invisible difference, so it is replaced by an opaque surface.
+   ------------------------------------------------------------------ */
+:where(.cid-tableaux-scope) .color-table td.satellite-cell,
+.color-table:where(.cid-tableaux-scope) td.satellite-cell,
+:where(.cid-tableaux-scope) .color-table td.satellite-cell.updated,
+.color-table:where(.cid-tableaux-scope) td.satellite-cell.updated,
+:where(.cid-tableaux-scope) .nap-value,
+.nap-value:where(.cid-tableaux-scope),
+:where(.cid-tableaux-scope) .nap-label,
+.nap-label:where(.cid-tableaux-scope),
+:where(.cid-tableaux-scope) .valid-numbers-table td,
+.valid-numbers-table:where(.cid-tableaux-scope) td {
+  will-change: auto;
+}
+@media (hover: none) and (pointer: coarse) {
+  .category-bar,
+  .category-bar.compact,
+  body.cid-comments-sheet-active .category-bar,
+  body.cid-keyboard-input-active .category-bar {
+    background: rgba(255, 255, 255, .99) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}

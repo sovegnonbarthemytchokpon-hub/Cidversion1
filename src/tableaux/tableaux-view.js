@@ -3432,40 +3432,39 @@ import {
     { id: 'created', featureKey: 'tableaux-created', label: 'Programmes personnalisés' }
   ]);
 
+  /*
+   * Raw numbers only: every 1–2 digit group (longer groups split by two)
+   * between 1 and 90. Operators such as "+" are simply ignored.
+   */
   function numbersFromValue(value, out, depth = 0) {
-    if (value === null || value === undefined || depth > 5) return;
+    if (value === null || value === undefined || depth > 4) return;
     if (Array.isArray(value)) {
       value.forEach((entry) => numbersFromValue(entry, out, depth + 1));
       return;
     }
     if (typeof value === 'object') {
-      Object.entries(value).forEach(([field, entry]) => {
-        // Operators, labels and dates are not drawable numbers.
-        if (/^(operator|label|date|weekDate|country|countryDisplay|id|theme|displayName)$/i.test(field)) return;
-        numbersFromValue(entry, out, depth + 1);
-      });
+      numbersFromValue(value.value, out, depth + 1);
       return;
     }
     (String(value).match(/\d+/g) || []).forEach((token) => {
-      const chunks = token.length <= 2
-        ? [token]
-        : token.length % 2 === 0 ? token.match(/\d{2}/g) : [];
-      chunks.forEach((chunk) => {
+      (token.match(/\d{1,2}/g) || []).forEach((chunk) => {
         const number = Number(chunk);
         if (number >= 1 && number <= 90) out.add(number);
       });
     });
   }
 
+  // Satellites, their combinations, NAP 1 and NAP 2 of one Tableau.
   function planNumbersForDechiffrement(plan) {
     const out = new Set();
     if (!plan || typeof plan !== 'object') return out;
-    ['luckyNumbers', 'key', 'order', 'cross', 'nap'].forEach((field) => {
-      numbersFromValue(plan[field], out);
-    });
     (Array.isArray(plan.satellites) ? plan.satellites : []).forEach((satellite) => {
       numbersFromValue(satellite?.value, out);
+      (Array.isArray(satellite?.combinations) ? satellite.combinations : [])
+        .forEach((combination) => numbersFromValue(combination, out));
     });
+    numbersFromValue(plan.nap?.nap1, out);
+    numbersFromValue(plan.nap?.nap2, out);
     return out;
   }
 

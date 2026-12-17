@@ -12242,33 +12242,64 @@ body.cid-admin-active #profileViewContainer {
   font-weight: 900;
   color: #7A4700;
 }
-#matrixCalculatorPanel .matrix-calc-plus-sources__hint {
-  color: #6B4A1A;
-  font-size: 12px;
-}
 #matrixCalculatorPanel .matrix-calc-plus-sources__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  gap: 4px;
 }
-#matrixCalculatorPanel .matrix-calc-plus-source {
-  display: inline-flex;
+#matrixCalculatorPanel .matrix-calc-plus-source,
+#matrixCalculatorPanel .matrix-calc-plus-sources__merge {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(171, 103, 0, 0.28);
-  background: #fffaf0;
+  gap: 8px;
+  min-height: 32px;
   color: #513100;
-  font-weight: 800;
-  font-size: 13px;
+  font-weight: 700;
+  font-size: 14px;
   cursor: pointer;
 }
-#matrixCalculatorPanel .matrix-calc-plus-source.is-locked {
-  opacity: 0.55;
-  cursor: not-allowed;
-  border-style: dashed;
+#matrixCalculatorPanel .matrix-calc-plus-sources__merge {
+  padding-top: 6px;
+  border-top: 1px solid rgba(171, 103, 0, 0.14);
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__merge[hidden] {
+  display: none !important;
+}
+#matrixCalculatorPanel .matrix-calc-plus-result {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+#matrixCalculatorPanel .matrix-calc-plus-result__title {
+  font-weight: 900;
+  color: #7A4700;
+}
+#matrixCalculatorPanel .matrix-calc-plus-result__numbers {
+  color: #6B4A1A;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  word-spacing: 2px;
+}
+#matrixCalculatorPanel .matrix-calc-plus-result__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid rgba(171, 103, 0, 0.16);
+  color: #513100;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+#matrixCalculatorPanel .matrix-calc-plus-result__row b {
+  min-width: 62px;
+  color: #B66A00;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+#matrixCalculatorPanel .matrix-calc-plus-result__empty {
+  color: #6B4A1A;
+  font-size: 13px;
 }
 #matrixCalculatorPanel .matrix-calc-plus-sources__actions {
   display: flex;

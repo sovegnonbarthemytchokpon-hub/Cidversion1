@@ -4244,7 +4244,25 @@ import {
      * matching early-access grant. The remote loaders still enforce their
      * own server-side access rules and return validated public payloads.
      */
-    window.cidFetchTableauxForDate = async (value) => {
+    /*
+     * True when the in-memory bundle really carries the requested Tableau.
+     * The live view may have been painted while that Tableau was still
+     * locked (subscription bought today): its plan is then empty and must
+     * be fetched again instead of being archived as today's 00 card.
+     */
+    const bundleHasFeature = (programs, featureKey) => {
+      const key = normalizeTableauxFeature(featureKey || '');
+      if (!key) return true;
+      if (key === 'tableaux-standby') {
+        return Array.isArray(programs?.standby?.rows) && programs.standby.rows.length > 0;
+      }
+      if (key === 'tableaux-created') return Array.isArray(programs?.createdPrograms);
+      const plan = programs?.plans?.[normalizeTableauPlanId(key)] || null;
+      const filled = (item) => item !== null && item !== undefined && String(item).trim() !== '';
+      return Boolean(plan) && (filled(plan.key) || filled(plan.code)
+        || (Array.isArray(plan.satellites) && plan.satellites.length > 0));
+    };
+    window.cidFetchTableauxForDate = async (value, featureKey = '') => {
       const dateKey = String(value || '').slice(0, 10);
       const currentDateKey = currentPrograms?.date instanceof Date
         ? dateToIso(currentPrograms.date)
@@ -4260,6 +4278,7 @@ import {
         && dateKey
         && dateKey === currentDateKey
         && !document.body.classList.contains('anticipation-active')
+        && bundleHasFeature(currentPrograms, featureKey)
       ) {
         return currentPrograms;
       }

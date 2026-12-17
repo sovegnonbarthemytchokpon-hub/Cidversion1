@@ -168,9 +168,31 @@ function paintPlan(root, payload, featureKey, date) {
   ).forEach((table) => paintSatelliteTable(table, plan));
 }
 
+function filled(value) {
+  return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+/*
+ * A bundle stored before the subscription covered this Tableau has an empty
+ * plan for it. Treat it as missing so the card waits for the fresh payload
+ * instead of being frozen on 00.
+ */
+function hasValues(payload, featureKey) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (featureKey === 'tableaux-standby') {
+    const standby = payload.standby || payload;
+    return Array.isArray(standby?.rows) && standby.rows.length > 0;
+  }
+  if (featureKey === 'tableaux-created') return Array.isArray(payload.createdPrograms);
+  const plan = resolveTableauPlan(payload, featureKey);
+  return Boolean(plan) && (filled(plan.key) || filled(plan.code)
+    || (Array.isArray(plan.satellites) && plan.satellites.length > 0));
+}
+
 function cachedPayload(date, featureKey) {
   const key = historyCacheKey({ kind: 'tableaux', date, featureKey });
-  return readHistoryPayload(key)?.value || null;
+  const value = readHistoryPayload(key)?.value || null;
+  return hasValues(value, featureKey) ? value : null;
 }
 
 function repairTableauCards() {

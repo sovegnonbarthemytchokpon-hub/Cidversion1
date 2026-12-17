@@ -811,8 +811,41 @@ import {
     return false;
   }
 
-  function isFinalCachedEntry(entry) {
-    return Boolean(entry?.value) && !payloadHasErrors(entry.value);
+  /*
+   * A Tableaux date bundle only holds the programmes the account could read
+   * when it was fetched. A bundle read before a subscription started (or
+   * reused from a live view that was still locked) carries empty plans for
+   * the newly covered Tableau: it must never be frozen as that Tableau's
+   * final publication, otherwise today's card stays on 00 until the next
+   * 16:00 UTC cycle.
+   */
+  function tableauPayloadHasValues(payload, featureKey = '') {
+    if (!payload || typeof payload !== 'object') return false;
+    const key = normalizeTableauFeatureKey(featureKey);
+    if (!key) return true;
+    if (key === 'tableaux-standby') {
+      const standby = payload.standby || null;
+      return Array.isArray(standby?.rows) && standby.rows.length > 0;
+    }
+    if (key === 'tableaux-created') {
+      return Array.isArray(payload.createdPrograms);
+    }
+    const plan = resolveTableauPlan(payload, key);
+    if (!plan || typeof plan !== 'object') return false;
+    const filled = (value) => value !== null && value !== undefined
+      && String(value).trim() !== '';
+    return filled(plan.key)
+      || filled(plan.code)
+      || (Array.isArray(plan.satellites) && plan.satellites.length > 0);
+  }
+
+  function isUsablePayload(kind, payload, featureKey = '') {
+    if (payloadHasErrors(payload)) return false;
+    return kind !== 'tableaux' || tableauPayloadHasValues(payload, featureKey);
+  }
+
+  function isFinalCachedEntry(entry, kind = '', featureKey = '') {
+    return Boolean(entry?.value) && isUsablePayload(kind, entry.value, featureKey);
   }
 
   function requestHistoryPayload(kind, date, featureKey = '') {
@@ -1089,7 +1122,11 @@ import {
      */
     const pendingIndexes = archiveDates
       .map((_, index) => index)
-      .filter((index) => !isFinalCachedEntry(cachedEntries[index]));
+      .filter((index) => !isFinalCachedEntry(
+        cachedEntries[index],
+        kind,
+        canonicalFeatureKey
+      ));
     cards.forEach((card, index) => {
       if (!pendingIndexes.includes(index)) setCardSyncState(card, 'fresh');
     });
@@ -1115,7 +1152,7 @@ import {
       const date = archiveDates[index];
       requestHistoryPayload(kind, date, canonicalFeatureKey)
         .then((payload) => {
-          if (!payloadHasErrors(payload)) {
+          if (isUsablePayload(kind, payload, canonicalFeatureKey)) {
             writeHistoryPayload(
               historyRequestKey(kind, date, canonicalFeatureKey),
               payload
@@ -1376,13 +1413,15 @@ import {
     void today;
     // A cached publication is final for its date; only missing or partial
     // entries are requested so revisits never saturate the database.
-    return !isFinalCachedEntry(cachedPayload(kind, date, featureKey));
+    return !isFinalCachedEntry(cachedPayload(kind, date, featureKey), kind, featureKey);
   }
 
   async function runPrefetchTask({ kind, date, featureKeys }) {
     const payload = await requestHistoryPayload(kind, date, featureKeys[0] || '');
     if (!payload || (Array.isArray(payload.errors) && payload.errors.length)) return;
     featureKeys.forEach((featureKey) => {
+      // Only the Tableaux whose values are really in this bundle are stored.
+      if (kind === 'tableaux' && !tableauPayloadHasValues(payload, featureKey)) return;
       writeHistoryPayload(historyRequestKey(kind, date, featureKey), payload);
     });
     if (!featureKeys.length) writeHistoryPayload(historyRequestKey(kind, date), payload);

@@ -3415,6 +3415,165 @@ import {
    * complete snapshot saved after the latest boundary is therefore the
    * current publication: it is painted without any new database request.
    */
+  /*
+   * Déchiffrement avancé — numbers of the Tableaux covered by an ACTIVE
+   * subscription (a plan covering the Tableau, or the complete plan, or a
+   * non-expired individual unlock). Free/unpaid Tableaux and expired plans
+   * are excluded. The local snapshot is read first; the network is used
+   * only when the stored copy is missing, stale or incomplete. Online, the
+   * server preflight (user_can_access_tableau) must also confirm each key.
+   */
+  const DECHIFFREMENT_SOURCES = Object.freeze([
+    ...TABLEAU_DEFINITIONS.map((definition) => ({
+      id: definition.id,
+      featureKey: definition.featureKey,
+      label: definition.label
+    })),
+    { id: 'created', featureKey: 'tableaux-created', label: 'Programmes personnalisés' }
+  ]);
+
+  function numbersFromValue(value, out, depth = 0) {
+    if (value === null || value === undefined || depth > 5) return;
+    if (Array.isArray(value)) {
+      value.forEach((entry) => numbersFromValue(entry, out, depth + 1));
+      return;
+    }
+    if (typeof value === 'object') {
+      Object.entries(value).forEach(([field, entry]) => {
+        // Operators, labels and dates are not drawable numbers.
+        if (/^(operator|label|date|weekDate|country|countryDisplay|id|theme|displayName)$/i.test(field)) return;
+        numbersFromValue(entry, out, depth + 1);
+      });
+      return;
+    }
+    (String(value).match(/\d+/g) || []).forEach((token) => {
+      const chunks = token.length <= 2
+        ? [token]
+        : token.length % 2 === 0 ? token.match(/\d{2}/g) : [];
+      chunks.forEach((chunk) => {
+        const number = Number(chunk);
+        if (number >= 1 && number <= 90) out.add(number);
+      });
+    });
+  }
+
+  function planNumbersForDechiffrement(plan) {
+    const out = new Set();
+    if (!plan || typeof plan !== 'object') return out;
+    ['luckyNumbers', 'key', 'order', 'cross', 'nap'].forEach((field) => {
+      numbersFromValue(plan[field], out);
+    });
+    (Array.isArray(plan.satellites) ? plan.satellites : []).forEach((satellite) => {
+      numbersFromValue(satellite?.value, out);
+    });
+    return out;
+  }
+
+  function subscribedTableauKeys(access) {
+    if (isVerifiedTableauxAdmin()) {
+      return new Set(DECHIFFREMENT_SOURCES.map((source) => source.featureKey));
+    }
+    const now = Date.now();
+    const keys = new Set();
+    DECHIFFREMENT_SOURCES.forEach(({ featureKey }) => {
+      const key = normalizeTableauxFeature(featureKey);
+      const plans = window.cidSubscriptionUnion?.coveringPlans?.(access, key) || [];
+      const unlocked = (access?.featureUnlocks || []).some((unlock) => (
+        normalizeTableauxFeature(unlock?.feature_key || unlock?.featureKey) === key
+        && (!unlock.expires_at || Date.parse(unlock.expires_at) > now)
+      ));
+      if (plans.length || unlocked) keys.add(featureKey);
+    });
+    return keys;
+  }
+
+  async function tableauxNumbersForDechiffrement({ selected = null, listOnly = false } = {}) {
+    const offline = navigator.onLine === false;
+    const live = offline || listOnly
+      ? null
+      : await Promise.resolve(window.cidFeatureAccess?.refresh?.()).catch(() => null);
+    const access = live && typeof live === 'object' ? live : seededAccess();
+    if (!access) {
+      return { ok: false, offline, error: 'Accès aux abonnements indisponible.', sources: [], numbers: [] };
+    }
+    let allowed = subscribedTableauKeys(access);
+    if (!offline && !listOnly && allowed.size && !isVerifiedTableauxAdmin()) {
+      const verified = await verifyTableauxAccessSet().catch(() => null);
+      if (verified) allowed = new Set([...allowed].filter((key) => verified.has(key)));
+    }
+    const wanted = selected
+      ? new Set([...selected].filter((key) => allowed.has(key)))
+      : allowed;
+    const sources = DECHIFFREMENT_SOURCES.map((source) => ({
+      ...source,
+      allowed: allowed.has(source.featureKey),
+      plans: window.cidSubscriptionUnion?.planNames?.(access, source.featureKey) || []
+    }));
+    if (listOnly || !wanted.size) {
+      return { ok: true, offline, sources, numbers: [], perSource: {}, stale: false };
+    }
+
+    const local = readLocalSnapshot(access);
+    let payload = local?.payload || null;
+    let stale = false;
+    const localHasAll = Boolean(local)
+      && [...wanted].every((key) => local.features.includes(key));
+    if (!localHasAll || !isSnapshotCurrent(local)) {
+      if (offline) {
+        stale = Boolean(payload);
+      } else {
+        try {
+          const verified = new Set(wanted);
+          payload = await loadRemotePrograms(null, access, verified, { isolated: true });
+        } catch (_) {
+          stale = Boolean(payload);
+        }
+      }
+    }
+    if (!payload) {
+      return {
+        ok: false,
+        offline,
+        sources,
+        numbers: [],
+        error: offline
+          ? 'Hors ligne : aucun tableau enregistré sur cet appareil.'
+          : 'Les tableaux sont momentanément indisponibles.'
+      };
+    }
+
+    const perSource = {};
+    const union = new Set();
+    DECHIFFREMENT_SOURCES.forEach(({ id, featureKey }) => {
+      // Strict guard: a Tableau not covered by an active subscription is
+      // never read, even if an older payload still contains it.
+      if (!wanted.has(featureKey)) return;
+      const found = new Set();
+      if (id === 'standby') {
+        (payload.standby?.rows || []).forEach((row) => {
+          numbersFromValue([row?.nap2, row?.permutation], found);
+        });
+      } else if (id === 'created') {
+        (payload.createdPrograms || []).forEach((program) => {
+          planNumbersForDechiffrement(program).forEach((number) => found.add(number));
+        });
+      } else {
+        planNumbersForDechiffrement(payload.plans?.[id]).forEach((number) => found.add(number));
+      }
+      if (!found.size) return;
+      perSource[featureKey] = [...found].sort((a, b) => a - b);
+      found.forEach((number) => union.add(number));
+    });
+    return {
+      ok: true,
+      offline,
+      stale,
+      sources,
+      perSource,
+      numbers: [...union].sort((a, b) => a - b)
+    };
+  }
+
   function isSnapshotCurrent(snapshot) {
     if (!snapshot?.savedAt || snapshot.payload?.errors?.length) return false;
     const now = new Date();
@@ -4147,6 +4306,7 @@ import {
      * routes from disagreeing about individual versus collective access.
      */
     window.cidTableauxAccessSource = tableauAccessSource;
+    window.cidTableauxNumbersForDechiffrement = tableauxNumbersForDechiffrement;
     // Anticipé reuses the exact same Tableaux DOM mould. Prepare the hidden
     // shell on demand when a visitor opens an anticipated Tableau directly,
     // without navigating away from the Anticipé route.

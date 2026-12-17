@@ -89,12 +89,12 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/render-readiness.js?nav-shell-v23',
   '/src/shared/route-persistence.js?route-persistence-v3-result-route',
   '/src/shared/view-transition.js', '/src/shared/dedicated-view-shell.js',
-  '/src/shared/categories-view.js?navigation-v12-home-reset',
+  '/src/shared/categories-view.js?navigation-v13-calculator-visible',
   '/src/shared/anticipation-view.js?anticipation-v19-timeline',
   '/src/shared/croix-section.js?history-local-first-v7-date-reset',
   '/src/shared/publication-history-view.js?publication-history-v12-uniform-mould',
   '/src/shared/affichageSecurise.js',
-  '/src/tableaux/tableaux-view.js?tableaux-unified-v11-renew',
+  '/src/tableaux/tableaux-view.js?tableaux-unified-v12-dechiffrement',
   '/src/croix/image-scanner.js',
   '/src/modules/croix-nationale/CroixNationaleView.js',
   '/src/modules/boules-rejetees/BoulesRejeteesView.js',
@@ -107,7 +107,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/croix/red-cross-stability.js', '/src/shared/first-paint-shell.js',
   '/src/matrice/matrice-calculation.js?local-first-v2',
   '/src/services/dechiffrement-api.js?calculator-v5-timeout-plus',
-  '/src/calculatrice/calculatrice.js?calculator-v12-ranked-group-limits',
+  '/src/calculatrice/calculatrice.js?calculator-v13-local-first-dedupe',
   // Statically imported ES modules. A single missing dependency makes the
   // whole module graph fail offline (feed, cross, history, tableaux…), which
   // left the installed app on its skeletons.

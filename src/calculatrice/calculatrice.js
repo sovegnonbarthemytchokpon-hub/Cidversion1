@@ -76,6 +76,61 @@
     plusStatus.style.color = error ? '#B42318' : '#6B4A1A';
   };
 
+  /*
+   * Local-first draft. The pasted matrix, Code/Event, choice numbers and
+   * the last 10 results are kept in localStorage per account, so reopening
+   * Déchiffrement MT (also offline) repaints the previous state at once.
+   */
+  const DRAFT_VERSION = 1;
+  const draftKey = () => `cid:dechiffrement-mt:draft:${
+    String(window.cidAuthCurrentUserId || 'visitor').trim() || 'visitor'
+  }`;
+  const readDraft = () => {
+    try {
+      const value = JSON.parse(window.localStorage?.getItem(draftKey()) || 'null');
+      return value && value.version === DRAFT_VERSION && typeof value === 'object'
+        ? value
+        : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  let draftTimer = 0;
+  const writeDraftNow = () => {
+    draftTimer = 0;
+    try {
+      const lastResults = (() => {
+        try {
+          const parsed = JSON.parse(panel.dataset.lastResults || 'null');
+          return Array.isArray(parsed) ? parsed.map(String).slice(0, 10) : null;
+        } catch (_) {
+          return null;
+        }
+      })();
+      const draft = {
+        version: DRAFT_VERSION,
+        savedAt: Date.now(),
+        input: String(input?.value || '').slice(0, 20000),
+        code: String(codeInput?.value || '').slice(0, 3),
+        event: String(eventInput?.value || '').slice(0, 4),
+        manual: String(plusManualNumbers?.value || '').slice(0, 400),
+        lastResults,
+        lastProgramName: panel.dataset.lastProgramName || ''
+      };
+      const empty = !draft.input && !draft.code && !draft.event
+        && !draft.manual && !draft.lastResults;
+      if (empty) window.localStorage?.removeItem(draftKey());
+      else window.localStorage?.setItem(draftKey(), JSON.stringify(draft));
+    } catch (_) {
+      // Private mode / quota: the calculator keeps working without a draft.
+    }
+  };
+  const saveDraft = () => {
+    if (draftTimer) window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(writeDraftNow, 250);
+  };
+  const isOffline = () => navigator.onLine === false;
+
   const formatAccessAmount = (value) => Math.max(
     0,
     Math.trunc(Number(value) || 0)
@@ -300,6 +355,11 @@
     setStatus('');
     setPlusStatus('');
     closeResultsModal();
+    if (draftTimer) {
+      window.clearTimeout(draftTimer);
+      draftTimer = 0;
+    }
+    try { window.localStorage?.removeItem(draftKey()); } catch (_) {}
   };
 
   const closeResultsModal = () => {
@@ -390,13 +450,18 @@
   const refreshPlusOffer = async (providedAccess = null) => {
     if (!plusButton) return;
     const access = providedAccess
-      || await Promise.resolve(window.cidFeatureAccess?.refresh?.()).catch(() => null);
+      || (isOffline() ? window.cidFeatureAccess?.state?.() : null)
+      || await Promise.resolve(window.cidFeatureAccess?.refresh?.()).catch(() => null)
+      || window.cidFeatureAccess?.state?.()
+      || null;
     if (!access || typeof access !== 'object') {
       plusButton.disabled = true;
       plusButton.textContent = 'Déchiffrement avancé indisponible';
       plusButton.classList.remove('is-access-active', 'cid-buy-button');
       if (plusDescription) {
-        plusDescription.textContent = 'Configuration des accès indisponible.';
+        plusDescription.textContent = isOffline()
+          ? 'Hors ligne : les accès seront vérifiés à la reconnexion.'
+          : 'Configuration des accès indisponible.';
       }
       return null;
     }
@@ -524,6 +589,92 @@
     return detected;
   };
 
+  /*
+   * Choice numbers: every pasted or typed list is reduced to unique numbers
+   * from 01 to 90, sorted ascending. A number repeated 2, 3 times or more is
+   * kept once.
+   */
+  const extractNumberTokens = (text) => {
+    const tokens = [];
+    (String(text || '').match(/\d+/g) || []).forEach((token) => {
+      if (token.length <= 2) tokens.push(token);
+      else tokens.push(...(token.match(/\d{1,2}/g) || []));
+    });
+    return tokens;
+  };
+
+  const uniqueSortedNumbers = (values) => {
+    const unique = new Set();
+    let ignored = 0;
+    let duplicates = 0;
+    values.forEach((value) => {
+      const number = Number(value);
+      if (!Number.isInteger(number) || number < 1 || number > 90) {
+        ignored += 1;
+        return;
+      }
+      if (unique.has(number)) duplicates += 1;
+      unique.add(number);
+    });
+    return {
+      numbers: [...unique].sort((left, right) => left - right),
+      ignored,
+      duplicates
+    };
+  };
+
+  const formatNumberList = (numbers) => numbers
+    .map((number) => String(number).padStart(2, '0'))
+    .join(' ');
+
+  const describeCleanup = ({ duplicates, ignored }) => {
+    const parts = [];
+    if (duplicates) {
+      parts.push(`${duplicates} doublon${duplicates > 1 ? 's' : ''} supprimé${duplicates > 1 ? 's' : ''}`);
+    }
+    if (ignored) {
+      parts.push(`${ignored} valeur${ignored > 1 ? 's' : ''} hors 01–90 ignorée${ignored > 1 ? 's' : ''}`);
+    }
+    return parts.length ? `${parts.join(' · ')} — numéros classés.` : '';
+  };
+
+  const setManualNumbersValue = (numbers, suffix = '') => {
+    if (!plusManualNumbers) return;
+    const value = [formatNumberList(numbers), suffix].filter(Boolean).join(' ');
+    plusManualNumbers.value = value;
+    try {
+      plusManualNumbers.setSelectionRange(value.length, value.length);
+    } catch (_) {}
+  };
+
+  // Full clean-up (paste, drop, blur, before an analysis).
+  const normalizeManualNumbersField = ({ announce = true } = {}) => {
+    if (!plusManualNumbers) return null;
+    const result = uniqueSortedNumbers(extractNumberTokens(plusManualNumbers.value));
+    const formatted = formatNumberList(result.numbers);
+    if (plusManualNumbers.value !== formatted) setManualNumbersValue(result.numbers);
+    const message = describeCleanup(result);
+    if (announce && message) setPlusStatus(message);
+    return result;
+  };
+
+  // While typing: clean every complete number, keep the one being typed.
+  const normalizeWhileTyping = () => {
+    if (!plusManualNumbers) return;
+    const tokens = String(plusManualNumbers.value || '').trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return;
+    const last = tokens[tokens.length - 1];
+    const pending = last.length < 2 ? last : '';
+    const complete = pending ? tokens.slice(0, -1) : tokens;
+    const result = uniqueSortedNumbers(complete);
+    const next = [formatNumberList(result.numbers), pending].filter(Boolean).join(' ');
+    if (next !== plusManualNumbers.value) {
+      setManualNumbersValue(result.numbers, pending);
+      const message = describeCleanup(result);
+      if (message) setPlusStatus(message);
+    }
+  };
+
   const formatManualPlusNumbers = (value, { completeLastNumber = false } = {}) => {
     const raw = String(value || '').trim();
     const tokens = raw.split(/[\s;,|/]+/).filter(Boolean);
@@ -577,34 +728,20 @@
   const readManualPlusNumbers = () => {
     const raw = String(plusManualNumbers?.value || '').trim();
     if (!raw) return null;
-
-    const parts = raw
-      .replace(/[;,|/]+/g, ' ')
-      .split(/\s+/)
-      .filter(Boolean);
-
-    if (parts.length > 90 || parts.some((part) => !/^\d{1,2}$/.test(part))) {
+    const result = normalizeManualNumbersField({ announce: false });
+    if (!result?.numbers.length) {
       throw new Error('Saisissez de 1 à 90 numéros entre 01 et 90.');
     }
-
-    const numbers = parts.map(Number);
-    if (
-      numbers.some((number) => number < 1 || number > 90) ||
-      new Set(numbers).size !== numbers.length
-    ) {
-      throw new Error('Les numéros doivent être distincts et compris entre 01 et 90.');
-    }
-
-    return numbers;
+    return result.numbers;
   };
 
-  const renderNumbers = (program) => {
+  const renderNumbers = (program, { restored = false } = {}) => {
     const numbers = Array.isArray(program?.ten_numbers)
       ? program.ten_numbers.map((value) => String(value)).slice(0, 10)
       : [];
 
     if (numbers.length !== 10) {
-      setStatus('Le serveur n’a pas produit les 10 numéros attendus.', true);
+      if (!restored) setStatus('Le serveur n’a pas produit les 10 numéros attendus.', true);
       return;
     }
 
@@ -651,8 +788,11 @@
     output.style.display = 'block';
     if (copyButton) copyButton.style.display = 'inline-flex';
     panel.dataset.lastResults = JSON.stringify(numbers);
-    if (plusManualNumbers) {
-      plusManualNumbers.value = numbers.map((value) => String(value).padStart(2, '0')).join(' ');
+    panel.dataset.lastProgramName = String(program.name || program.country || '');
+    if (plusManualNumbers && !restored) {
+      plusManualNumbers.value = formatNumberList(
+        uniqueSortedNumbers(numbers).numbers
+      );
     }
     if (initialStep) initialStep.hidden = false;
     if (plusPanel) {
@@ -664,10 +804,42 @@
       plusOutput.innerHTML = '';
       plusOutput.style.display = 'none';
     }
+    if (restored) {
+      setStatus(isOffline()
+        ? 'Hors ligne : derniers résultats enregistrés sur cet appareil.'
+        : 'Derniers résultats enregistrés sur cet appareil.');
+      return;
+    }
     setPlusStatus('');
     refreshPlusOffer().catch(() => {});
     setStatus('10 numéros calculés à partir des valeurs saisies.');
+    saveDraft();
     openResultsModal(numbers, program);
+  };
+
+  // Repaint the stored draft first; fields already filled are kept.
+  let draftRestored = false;
+  const restoreDraft = () => {
+    if (draftRestored) return;
+    draftRestored = true;
+    const draft = readDraft();
+    if (!draft) {
+      if (isOffline()) setStatus('Hors ligne : collez une Matrice ; le calcul reprendra à la reconnexion.', true);
+      return;
+    }
+    if (input && !input.value && draft.input) input.value = String(draft.input);
+    if (codeInput && !codeInput.value && draft.code) codeInput.value = String(draft.code).replace(/\D/g, '').slice(0, 3);
+    if (eventInput && !eventInput.value && draft.event) eventInput.value = String(draft.event).replace(/\D/g, '').slice(0, 4);
+    if (!panel.dataset.lastResults && Array.isArray(draft.lastResults) && draft.lastResults.length === 10) {
+      renderNumbers(
+        { ten_numbers: draft.lastResults, name: draft.lastProgramName || '' },
+        { restored: true }
+      );
+    }
+    if (plusManualNumbers && !plusManualNumbers.value && draft.manual) {
+      plusManualNumbers.value = String(draft.manual);
+      normalizeManualNumbersField({ announce: false });
+    }
   };
 
   const continueToPlusStep = () => {
@@ -811,14 +983,196 @@
     plusOutput.style.display = 'block';
   };
 
+  /*
+   * Déchiffrement avancé on the subscribed Tableaux, without typing their
+   * numbers again. Strictly gated: Déchiffrement MT access, Déchiffrement
+   * avancé active, and an active subscription (or the complete plan) on each
+   * Tableau read. Tableaux not covered are shown locked and never read.
+   */
+  const PLUS_FEATURE_KEY = 'tableaux-dechiffrement-plus';
+  const plusFeatureIsActive = (access) => {
+    const rule = access?.rules?.find((item) => (
+      String(item?.feature_key || item?.featureKey || '').trim().toLowerCase()
+        === PLUS_FEATURE_KEY
+    ));
+    if (!rule || rule.enabled === false) return true;
+    return window.cidFeatureAccess?.has?.(PLUS_FEATURE_KEY) === true;
+  };
+  const calculatorIsAllowed = () => (
+    window.cidFeatureAccess?.has?.('calculatrice-matrice') === true
+  );
+
+  let sourcesBox = null;
+  let sourcesList = null;
+  let sourcesButton = null;
+  let sourcesStatus = null;
+  const setSourcesStatus = (message, error = false) => {
+    if (!sourcesStatus) return;
+    sourcesStatus.textContent = message;
+    sourcesStatus.style.color = error ? '#B42318' : '#6B4A1A';
+  };
+  const ensureSourcesBox = () => {
+    if (sourcesBox || !plusPanel) return sourcesBox;
+    sourcesBox = document.createElement('div');
+    sourcesBox.className = 'matrix-calc-plus-sources';
+    sourcesBox.innerHTML = `
+      <div class="matrix-calc-plus-sources__title">Mes tableaux abonnés</div>
+      <small class="matrix-calc-plus-sources__hint">Seuls les tableaux couverts par vos abonnements actifs (ou votre abonnement complet) sont lus. Leurs numéros sont regroupés sans doublon avec vos numéros saisis.</small>
+      <div class="matrix-calc-plus-sources__list" role="group" aria-label="Tableaux à analyser"></div>
+      <div class="matrix-calc-plus-sources__actions">
+        <button type="button" class="copy-button matrix-calc-action matrix-calc-plus-sources__run">Analyser mes tableaux</button>
+        <span class="matrix-calc-plus-sources__status" role="status" aria-live="polite"></span>
+      </div>`;
+    sourcesList = sourcesBox.querySelector('.matrix-calc-plus-sources__list');
+    sourcesButton = sourcesBox.querySelector('.matrix-calc-plus-sources__run');
+    sourcesStatus = sourcesBox.querySelector('.matrix-calc-plus-sources__status');
+    // After the « Déchiffrement avancé » action row, before the results.
+    const actions = plusPanel.querySelector('.matrix-calc-plus-manual')?.nextElementSibling;
+    if (actions && actions !== plusOutput && actions.parentNode) {
+      actions.parentNode.insertBefore(sourcesBox, actions.nextSibling);
+    } else if (plusOutput?.parentNode) {
+      plusOutput.parentNode.insertBefore(sourcesBox, plusOutput);
+    } else {
+      plusPanel.appendChild(sourcesBox);
+    }
+    sourcesButton.addEventListener('click', () => {
+      analyseSubscribedTableaux().catch((error) => {
+        console.warn('Lecture des tableaux abonnés impossible', error);
+        setSourcesStatus(error?.message || 'Lecture des tableaux impossible.', true);
+        if (sourcesButton) sourcesButton.disabled = false;
+      });
+    });
+    return sourcesBox;
+  };
+
+  const renderTableauSources = async () => {
+    if (!ensureSourcesBox() || !sourcesList) return;
+    const reader = window.cidTableauxNumbersForDechiffrement;
+    if (typeof reader !== 'function') {
+      sourcesBox.hidden = true;
+      return;
+    }
+    const previous = new Set(
+      [...sourcesList.querySelectorAll('input:checked')].map((box) => box.value)
+    );
+    const firstPaint = !sourcesList.childElementCount;
+    let result = null;
+    try {
+      result = await reader({ listOnly: true });
+    } catch (_) {}
+    const sources = Array.isArray(result?.sources) ? result.sources : [];
+    sourcesList.innerHTML = '';
+    sources.forEach((source) => {
+      const label = document.createElement('label');
+      label.className = `matrix-calc-plus-source${source.allowed ? '' : ' is-locked'}`;
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = source.featureKey;
+      box.disabled = !source.allowed;
+      box.checked = source.allowed && (firstPaint || previous.has(source.featureKey));
+      const text = document.createElement('span');
+      const plans = Array.isArray(source.plans) && source.plans.length
+        ? ` · ${source.plans.join(', ')}`
+        : '';
+      text.textContent = source.allowed
+        ? `${source.label}${plans}`
+        : `${source.label} — abonnement requis`;
+      label.append(box, text);
+      sourcesList.appendChild(label);
+    });
+    const allowedCount = sources.filter((source) => source.allowed).length;
+    sourcesBox.hidden = false;
+    if (sourcesButton) sourcesButton.disabled = allowedCount === 0;
+    if (!result?.ok) {
+      setSourcesStatus(isOffline()
+        ? 'Hors ligne : abonnements vérifiés à la reconnexion.'
+        : 'Abonnements momentanément indisponibles.', true);
+    } else if (!allowedCount) {
+      setSourcesStatus('Aucun abonnement actif ne couvre un tableau.', true);
+    } else {
+      setSourcesStatus('');
+    }
+  };
+
+  const analyseSubscribedTableaux = async () => {
+    if (!sourcesButton) return;
+    if (isOffline()) {
+      setSourcesStatus('Hors ligne : la lecture des tableaux nécessite une connexion.', true);
+      return;
+    }
+    sourcesButton.disabled = true;
+    setSourcesStatus('Vérification des abonnements…');
+    try {
+      const access = await Promise.resolve(window.cidFeatureAccess?.refresh?.()).catch(() => null);
+      if (!access || typeof access !== 'object') {
+        throw new Error('Configuration des accès indisponible.');
+      }
+      if (!calculatorIsAllowed()) {
+        throw new Error('Votre compte n’a pas accès à Déchiffrement MT.');
+      }
+      if (!plusFeatureIsActive(access)) {
+        throw new Error('Activez d’abord le Déchiffrement avancé pour analyser vos tableaux.');
+      }
+      const selected = new Set(
+        [...(sourcesList?.querySelectorAll('input:checked:not(:disabled)') || [])]
+          .map((box) => box.value)
+      );
+      if (!selected.size) {
+        throw new Error('Cochez au moins un tableau couvert par vos abonnements.');
+      }
+      const reader = window.cidTableauxNumbersForDechiffrement;
+      if (typeof reader !== 'function') {
+        throw new Error('Les tableaux ne sont pas encore chargés.');
+      }
+      setSourcesStatus('Lecture des tableaux autorisés…');
+      const result = await reader({ selected });
+      if (!result?.ok) {
+        throw new Error(result?.error || 'Lecture des tableaux impossible.');
+      }
+      // Display state follows the server answer: a Tableau the server no
+      // longer confirms becomes locked again.
+      renderTableauSources().catch(() => {});
+      const tableauNumbers = Array.isArray(result.numbers) ? result.numbers : [];
+      if (!tableauNumbers.length) {
+        throw new Error('Aucun numéro disponible dans les tableaux autorisés pour le moment.');
+      }
+      const manual = extractNumberTokens(plusManualNumbers?.value || '');
+      const merged = uniqueSortedNumbers([...manual, ...tableauNumbers]);
+      setManualNumbersValue(merged.numbers);
+      saveDraft();
+      const used = (result.sources || [])
+        .filter((source) => result.perSource?.[source.featureKey]?.length)
+        .map((source) => source.label);
+      setSourcesStatus(`${merged.numbers.length} numéros uniques (${used.join(', ')})${
+        result.stale ? ' — dernières données enregistrées' : ''
+      }. Analyse en cours…`);
+      plusButton?.click();
+    } finally {
+      sourcesButton.disabled = false;
+    }
+  };
+
   openButton?.addEventListener('click', () => {
+    // The navigation reset leaves [hidden][aria-hidden="true"] on the panel;
+    // the isolation CSS then forces display:none !important and the centre
+    // of the view stayed empty. Always clear both before showing it.
+    panel.hidden = false;
+    panel.setAttribute('aria-hidden', 'false');
     panel.style.display = 'block';
-    if (!panel.dataset.lastResults) showInitialStep();
+    try {
+      restoreDraft();
+    } catch (error) {
+      console.warn('Brouillon Déchiffrement MT illisible', error);
+    }
+    const hasPlusView = panel.classList.contains('matrix-calc-plus-dedicated')
+      && Boolean(panel.dataset.lastResults);
+    if (!hasPlusView) showInitialStep();
     panel.scrollTop = 0;
     panel.scrollLeft = 0;
     panel.scrollTo?.({ top: 0, left: 0, behavior: 'auto' });
     window.scrollTo(0, 0);
     refreshPlusOffer().catch(() => {});
+    renderTableauSources().catch(() => {});
     refreshCalculatorLikes().catch(() => {});
     startCalculatorLikeRealtime().catch(() => {});
   });
@@ -855,6 +1209,9 @@
   });
 
   input?.addEventListener('input', detectCodeAndEvent);
+  [input, codeInput, eventInput].forEach((field) => {
+    field?.addEventListener('input', saveDraft);
+  });
   input?.addEventListener('paste', () => {
     window.setTimeout(detectCodeAndEvent, 0);
   });
@@ -883,11 +1240,35 @@
     plusManualNumbers.dispatchEvent(new Event('input', { bubbles: true }));
     plusManualNumbers.focus({ preventScroll: true });
   });
-  plusManualNumbers?.addEventListener('input', () => {
-    syncManualPlusNumbers();
+  plusManualNumbers?.addEventListener('paste', (event) => {
+    const text = event.clipboardData?.getData?.('text');
+    if (typeof text !== 'string') return;
+    // Intercept the paste so a long text with repeated numbers is not cut
+    // by the field's maxlength before the duplicates are removed.
+    event.preventDefault();
+    const value = String(plusManualNumbers.value || '');
+    const start = Number.isFinite(plusManualNumbers.selectionStart)
+      ? plusManualNumbers.selectionStart : value.length;
+    const end = Number.isFinite(plusManualNumbers.selectionEnd)
+      ? plusManualNumbers.selectionEnd : value.length;
+    plusManualNumbers.value = `${value.slice(0, start)} ${text} ${value.slice(end)}`;
+    const result = normalizeManualNumbersField({ announce: false });
+    setPlusStatus(describeCleanup(result || {}) || `${result?.numbers.length || 0} numéro(s) uniques classés.`);
+    saveDraft();
+  });
+  plusManualNumbers?.addEventListener('input', (event) => {
+    if (/^insertFrom(Paste|Drop)/.test(String(event?.inputType || ''))) {
+      normalizeManualNumbersField();
+    } else {
+      syncManualPlusNumbers();
+      normalizeWhileTyping();
+    }
+    saveDraft();
   });
   plusManualNumbers?.addEventListener('blur', () => {
     syncManualPlusNumbers({ completeLastNumber: true });
+    normalizeManualNumbersField();
+    saveDraft();
   });
 
   resultsModalClose?.addEventListener('click', closeResultsModal);
@@ -929,6 +1310,11 @@
   });
 
   runButton.addEventListener('click', async () => {
+    if (isOffline()) {
+      setStatus('Hors ligne : le calcul nécessite une connexion. Vos saisies sont conservées sur cet appareil.', true);
+      saveDraft();
+      return;
+    }
     const operationEpoch = ++calculationEpoch;
     runButton.disabled = true;
     setStatus('Déchiffrement sécurisé en cours…');
@@ -981,6 +1367,10 @@
   });
 
   plusButton?.addEventListener('click', async () => {
+    if (isOffline()) {
+      setPlusStatus('Hors ligne : le Déchiffrement avancé nécessite une connexion.', true);
+      return;
+    }
     const operationEpoch = ++calculationEpoch;
     plusButton.disabled = true;
     setPlusStatus('Vérification des numéros…');
@@ -1101,6 +1491,18 @@
 
   window.addEventListener('cid:feature-access-changed', (event) => {
     refreshPlusOffer(event.detail || null).catch(() => {});
+    if (panel.style.display === 'block') renderTableauSources().catch(() => {});
+  });
+  window.addEventListener('online', () => {
+    if (panel.style.display !== 'block') return;
+    setStatus('Connexion rétablie.');
+    refreshPlusOffer().catch(() => {});
+    renderTableauSources().catch(() => {});
+  });
+  window.addEventListener('offline', () => {
+    if (panel.style.display === 'block') {
+      setStatus('Hors ligne : vos saisies restent enregistrées sur cet appareil.', true);
+    }
   });
   /*
    * A Paystack top-up only credits the account; it must never debit the

@@ -12223,6 +12223,72 @@ body.cid-admin-active #profileViewContainer {
 }
 
 /*  ==== src/calculatrice/calculatrice.css ====  */
+#matrixCalculatorPanel .matrix-calc-plus-sources {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(171, 103, 0, 0.18);
+  background: #fff;
+}
+#matrixCalculatorPanel.matrix-calc-plus-dedicated .matrix-calc-plus-sources {
+  order: 5;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources[hidden] {
+  display: none !important;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__title {
+  font-weight: 900;
+  color: #7A4700;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__hint {
+  color: #6B4A1A;
+  font-size: 12px;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#matrixCalculatorPanel .matrix-calc-plus-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(171, 103, 0, 0.28);
+  background: #fffaf0;
+  color: #513100;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+#matrixCalculatorPanel .matrix-calc-plus-source.is-locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__run {
+  background: #7A4700 !important;
+  color: #fff !important;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-weight: 900;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__run:disabled {
+  opacity: 0.5;
+}
+#matrixCalculatorPanel .matrix-calc-plus-sources__status {
+  font-size: 13px;
+}
 #matrixCalculatorPanel.matrix-calculator-panel {
   background: #f5f7fb !important;
   color: #162033 !important;

@@ -348,8 +348,15 @@ export async function registerUser(credentials = {}) {
 export async function logoutUser() {
   const client = supabaseClient || (await window.cidSupabaseReady)?.client;
   if (!client?.auth) throw serviceError('Le service d’authentification est indisponible.');
+  const previousUserId = String(window.cidAuthCurrentUserId || '').trim();
   const { error } = await client.auth.signOut();
   if (error) throw error;
+  /*
+   * Explicit sign-out is the only action that resets the device to the
+   * disconnected / 00 state: the account's Cache-First copies (localStorage
+   * and Cache Storage mirror) are removed here and nowhere else.
+   */
+  try { window.cidCycleCache?.resetForLogout?.(previousUserId); } catch (_) {}
   authRevision += 1;
   cachedProfile = null;
   publishAuthSync(null);
@@ -420,9 +427,26 @@ window.cidAccountServiceReady = Promise.resolve(accountService);
  * publish their state, so duplicate SIGNED_IN notifications for the same
  * user are ignored.
  */
+/*
+ * True while Supabase still keeps a persisted session on this device. A
+ * missing session in an auth event is then a transient restore/refresh
+ * failure (weak network, connection switch), not a sign-out: the cached
+ * data stays on screen until the token is refreshed or explicitly removed.
+ */
+function deviceHasPersistedSession() {
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index) || '';
+      if (/-auth-token$/.test(key) && localStorage.getItem(key)) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 if (supabaseClient?.auth?.onAuthStateChange) {
   supabaseClient.auth.onAuthStateChange((event, session) => {
     const user = session?.user || null;
+    if (event !== 'SIGNED_OUT' && !user?.id && deviceHasPersistedSession()) return;
     // Explicit « déconnecté » status: paid content is never shown from the
     // local copies after a sign-out (an offline start without a restorable
     // session keeps the previous status untouched).

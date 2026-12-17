@@ -7,7 +7,7 @@
 //    purges every older cidmap-cache-* entry (old HTML, JS, CSS, visuals).
 // The same stamp is written into /src/shared/cache-lifecycle.js.
 const CIDMAP_RELEASE = 'dev';
-const SW_VERSION = `v63-release-cache-first-${CIDMAP_RELEASE}`;
+const SW_VERSION = `v64-release-cache-first-${CIDMAP_RELEASE}`;
 const CACHE_NAME = `cidmap-cache-${SW_VERSION}`;
 const DOCUMENT_NETWORK_TIMEOUT_MS = 3500;
 const NETWORK_TIMEOUT_MS = 1400;
@@ -45,7 +45,7 @@ const URLS_TO_CACHE = [...new Set([
   '/sfx/like-confirmation.wav', '/sfx/unlock-success.wav',
   '/src/shared/cache-lifecycle.js?cache-lifecycle-v54-auto-release',
   '/src/shared/translation.js?language-session-v5',
-  '/src/shared/persistent-cache.js?persistent-cache-v40',
+  '/src/shared/persistent-cache.js?persistent-cache-v41-cycle',
   '/src/shared/display-settings.js?display-settings-v1',
   '/src/shared/component-runtime.js?component-runtime-v41-persistent-paint',
   '/src/shared/international-phone.js?dial-codes-v2-iso-profile',
@@ -64,7 +64,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/splash-squirrel.js?squirrel-v4',
   '/src/croix/downloadCross.js', '/src/shared/security.js',
   '/src/auth/user-stats.js', '/src/auth/supabase-config.js',
-  '/src/shared/pwa-register.js?pwa-update-v6-auto-release', '/src/services/supabaseClient.js',
+  '/src/shared/pwa-register.js?pwa-update-v7-idle-swap', '/src/services/supabaseClient.js',
   '/src/services/social-repository.js',
   '/src/services/subscription-union.js?subscription-union-v1',
   '/src/shared/programme-sync.js?programme-sync-v2-elapsed',
@@ -153,6 +153,11 @@ const CDN_NETWORK_TIMEOUT_MS = 8000;
 // Storage files. They are kept in a dedicated, size-capped cache that
 // survives releases (it never holds code), so they open instantly offline.
 const IMAGE_CACHE_NAME = 'cidmap-images-v1';
+// Cache-First data mirror written by the pages (/src/shared/persistent-cache.js):
+// the last valid publication of each 16:00 UTC cycle. It holds no code, so a
+// new deployment must never delete it (offline data survives the update).
+const DATA_CACHE_NAME = 'cidmap-data-v1';
+const KEPT_CACHE_NAMES = new Set([IMAGE_CACHE_NAME, DATA_CACHE_NAME]);
 const IMAGE_CACHE_MAX_ENTRIES = 80;
 function isRemotePublicImage(request) {
   const url = new URL(request.url);
@@ -265,7 +270,7 @@ async function matchAcrossCaches(request, options = {}) {
   const current = await caches.open(CACHE_NAME);
   let response = await current.match(request, options);
   if (response) return response;
-  const names = (await caches.keys()).filter((name) => name !== CACHE_NAME);
+  const names = (await caches.keys()).filter((name) => name !== CACHE_NAME && name !== DATA_CACHE_NAME);
   for (const name of names) {
     try {
       response = await (await caches.open(name)).match(request, options);
@@ -459,7 +464,7 @@ async function purgeOldCaches() {
   const cache = await caches.open(CACHE_NAME);
   await Promise.all(SHELL_URLS.map((url) => seedFromPreviousCaches(cache, url).catch(() => {})));
   await Promise.all(names
-    .filter((name) => name !== CACHE_NAME && name !== IMAGE_CACHE_NAME)
+    .filter((name) => name !== CACHE_NAME && !KEPT_CACHE_NAMES.has(name))
     .map((name) => caches.delete(name)));
   await purgeSupersededEntries();
 }

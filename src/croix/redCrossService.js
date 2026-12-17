@@ -314,6 +314,14 @@ export function isCroixArchiveCacheFresh(limit = 31) {
     if (hasWindow && (historyComplete || cachedLimit >= requestedLimit || requestedLimit <= 9)) {
       return true;
     }
+    // 16:00 UTC cycle: an archive already verified by the server during
+    // the current cycle is final until the next boundary, even when some
+    // dates were never published (no re-read on every page load).
+    if (Number.isFinite(verifiedAt)
+      && window.cidCycle?.isCurrent?.(verifiedAt) === true
+      && (historyComplete || cachedLimit >= requestedLimit)) {
+      return true;
+    }
     return Number.isFinite(verifiedAt)
       && Date.now() - verifiedAt <= CROSS_CACHE_FRESH_MS
       && (historyComplete || cachedLimit >= requestedLimit);

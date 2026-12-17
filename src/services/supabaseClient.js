@@ -29,7 +29,15 @@ let sdkPromise = null;
 export let supabaseClient = null;
 
 function createConfiguredClient(createClient) {
+  /*
+   * Global network policy (src/shared/network-policy.js): `GET /auth/v1/user`
+   * is answered from localStorage for the same account instead of being
+   * re-validated on every navigation. Sign-out, account updates and a 401
+   * clear the stored copy. Every other request is untouched.
+   */
+  const policyFetch = window.cidNetworkPolicy?.createSupabaseFetch?.(supabaseUrl);
   return createClient(supabaseUrl, supabaseAnonKey, {
+    ...(policyFetch ? { global: { fetch: policyFetch } } : {}),
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -108,6 +116,11 @@ function attachClient(createClient) {
   // callback parameters prevents access tokens from being copied or stored
   // in browser history.
   client.auth.onAuthStateChange((event) => {
+    // (cached user entries are also keyed by account id, see network-policy.js)
+    // The cached /auth/v1/user answer belongs to one account: drop it when
+    // the account signs out, changes, or is edited.
+    const policyUser = window.cidNetworkPolicy?.authUser;
+    if (event === 'SIGNED_OUT' || event === 'USER_UPDATED') policyUser?.clear?.();
     if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'SIGNED_OUT') {
       window.setTimeout(clearAuthCallbackUrl, 0);
     }

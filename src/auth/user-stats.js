@@ -2,9 +2,12 @@
  * Authenticated Supabase metrics store.
  *
  * Counters are read from public.user_metrics for the current auth.uid().
- * There is intentionally no localStorage mirror or fabricated seed value.
- * A zero is only the transient UI value while the first authenticated query
- * is pending.
+ *
+ * Global network policy: the last server answer is kept per account in
+ * localStorage and painted at once. `load()` (startup, header subscription,
+ * account switch) only queries Supabase when nothing is stored yet;
+ * `refresh()` is the explicit live read used after a user action (reward,
+ * payment, share). There is no realtime channel and no fabricated value.
  */
 (function initCidUserStats() {
   'use strict';
@@ -16,7 +19,6 @@
   let refreshEpoch = -1;
   let authEpoch = 0;
   const listeners = new Set();
-  let realtimeChannel = null;
 
   function normalize(row) {
     return {
@@ -43,6 +45,29 @@
     return user ? { bridge, user } : null;
   }
 
+  function storedFor(userId) {
+    const entry = window.cidNetworkPolicy?.social?.peek?.('user-metrics', 'stats', userId);
+    return entry?.value && typeof entry.value === 'object' ? entry.value : null;
+  }
+
+  function store(userId, value) {
+    window.cidNetworkPolicy?.social?.put?.('user-metrics', 'stats', userId, value);
+  }
+
+  // localStorage first: no request when the account's counters are stored.
+  async function load() {
+    const bridge = await window.cidSupabaseReady;
+    const session = await bridge?.getSession?.().catch?.(() => null);
+    const userId = String(session?.user?.id || '').trim();
+    if (!userId) return refresh();
+    const stored = storedFor(userId);
+    if (!stored) return refresh();
+    currentUserId = userId;
+    state = { ...DEFAULTS, ...stored };
+    emit();
+    return state;
+  }
+
   async function refresh() {
     if (refreshPromise && refreshEpoch === authEpoch) return refreshPromise;
     const requestEpoch = authEpoch;
@@ -67,25 +92,8 @@
       if (error) throw error;
       if (requestEpoch !== authEpoch) return state;
       state = normalize(data);
+      store(user.id, state);
       emit();
-      if (realtimeChannel) bridge.client.removeChannel(realtimeChannel);
-      realtimeChannel = bridge.client
-        .channel(`cid-user-metrics-${user.id}`)
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'user_metrics',
-            filter: `user_id=eq.${user.id}`
-          },
-          (payload) => {
-            if (requestEpoch !== authEpoch || currentUserId !== user.id) return;
-            state = normalize(payload.new);
-            emit();
-          }
-        );
-      await realtimeChannel.subscribe();
       return state;
     })().catch((error) => {
       console.warn('Métriques Supabase indisponibles', error);
@@ -113,21 +121,15 @@
     if (typeof callback !== 'function') return () => {};
     listeners.add(callback);
     callback(get());
-    refresh();
+    load().catch(() => {});
     const onAuth = () => {
       authEpoch += 1;
       currentUserId = '';
       state = { ...DEFAULTS };
-      if (realtimeChannel) {
-        try {
-          window.cidSupabase?.client?.removeChannel(realtimeChannel);
-        } catch (_) {}
-        realtimeChannel = null;
-      }
       refreshPromise = null;
       refreshEpoch = -1;
       emit();
-      refresh();
+      load().catch(() => {});
     };
     window.addEventListener('cid:auth-sync', onAuth);
     return () => {
@@ -138,12 +140,14 @@
 
   window.cidUserStats = Object.freeze({
     get,
+    load,
     refresh,
     // Apply a server-authoritative balance immediately after a debit. The
     // next refresh still remains responsible for persistence verification.
     adopt: (nextAccess) => {
       if (!nextAccess || typeof nextAccess !== 'object') return get();
       state = normalize(nextAccess);
+      if (currentUserId) store(currentUserId, state);
       emit();
       return get();
     },
@@ -158,5 +162,5 @@
     getCurrentCid: () => currentUserId || null
   });
 
-  refresh();
+  load().catch(() => {});
 })();

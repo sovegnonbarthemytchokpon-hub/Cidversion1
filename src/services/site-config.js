@@ -3,9 +3,18 @@
  *
  * Access rules, plans, balances, prices and payment settings are read from
  * the `subscription-access` Edge Function. The browser never reads the old
- * D1 compatibility endpoint and never keeps a local catalogue. Empty
- * database domains stay empty so the UI can show an administrator-managed
- * state instead of inventing a price or an entitlement.
+ * D1 compatibility endpoint. Empty database domains stay empty so the UI can
+ * show an administrator-managed state instead of inventing a price or an
+ * entitlement.
+ *
+ * Global network policy: the configuration catalogue (plans, access rules,
+ * languages/localization, star & token prices, payment settings, locks,
+ * grids, illustrations) is kept in localStorage per account and per locale
+ * for the current 16:00 UTC cycle. `load()` paints that copy without any
+ * request, so navigating between sections never re-reads it. `refresh()` /
+ * `load({ force: true })` is the explicit live read (administrator change,
+ * purchase). The account-specific part of the answer (balance,
+ * subscriptions) is never stored here.
  */
 (function initSiteConfig() {
   'use strict';
@@ -38,6 +47,38 @@
     if (row.target_key) score += 2;
     if (row.country_code && row.country_code !== 'DEFAULT' && row.country_code !== '') score += 1;
     return score;
+  }
+
+  const STORE_NAME = 'site-config';
+
+  function storeIdentity() {
+    return String(window.cidAuthCurrentUserId || '').trim() || 'visitor';
+  }
+
+  // The saved language is known synchronously at startup, before the
+  // translation layer switches from its default.
+  function storeLocale() {
+    let saved = '';
+    try { saved = localStorage.getItem('cid_i18n_locale') || ''; } catch (_) {}
+    return saved || requestedLocale();
+  }
+
+  function storeName(locale = storeLocale()) {
+    // Primary language only (fr-FR / fr → fr) so the same catalogue is found
+    // before and after the translation layer settles the locale.
+    const language = String(locale || 'fr').trim().toLowerCase().split(/[-_]/)[0] || 'fr';
+    return `${STORE_NAME}:${storeIdentity()}:${language}`;
+  }
+
+  function readStored() {
+    const value = window.cidNetworkPolicy?.config?.read?.(storeName());
+    return value && typeof value === 'object' && Array.isArray(value.plans) ? value : null;
+  }
+
+  function writeStored(nextCache) {
+    // The account part of the answer stays in memory only.
+    const { __access, __requestStartedAt, ...catalogue } = nextCache;
+    window.cidNetworkPolicy?.config?.write?.(storeName(), catalogue);
   }
 
   function publish(nextCache) {
@@ -128,6 +169,8 @@
         __access: data.access || null,
         __requestStartedAt: requestStartedAt
       };
+      writeStored(nextCache);
+      cacheName = storeName();
       return publish(nextCache);
     })().catch(() => null).finally(() => {
       if (pending === request) pending = null;
@@ -136,17 +179,27 @@
     return pending;
   }
 
-  async function load() {
-    /*
-     * Configuration contains the access catalogue and payment rules. It
-     * must follow the same live-read contract as user entitlements; do not
-     * serve an old local or in-memory snapshot on a new load.
-     */
+  let cacheName = '';
+
+  async function load({ force = false } = {}) {
+    if (force) return requestRemote();
+    // 1. Same account + locale already in memory for this cycle.
+    const name = storeName();
+    if (cache && cacheName === name && window.cidCycle?.isCurrent?.(cache.updatedAt) !== false) {
+      return cache;
+    }
+    // 2. localStorage copy of the current 16:00 UTC cycle: no request.
+    const stored = readStored();
+    if (stored) {
+      cacheName = name;
+      return publish({ ...stored });
+    }
+    // 3. Nothing valid on this device: one live read.
     return requestRemote();
   }
 
   function refresh() {
-    return load();
+    return requestRemote();
   }
 
   function plans() {
@@ -262,33 +315,23 @@
   });
 
   window.addEventListener('cid:admin-config-updated', () => {
+    window.cidNetworkPolicy?.config?.clear?.();
     refresh().catch(() => {});
   });
-  // The catalogue contains prices and payment settings returned by the same
-  // authenticated boundary as subscription access. Do not keep an account-
-  // scoped response after a user signs out or another user signs in.
+  // The catalogue is returned by the same authenticated boundary as
+  // subscription access. Do not keep another account's in-memory answer
+  // after a sign-out / sign-in: switch to the new account's stored copy
+  // (or one live read when this device has none).
   window.addEventListener('cid:auth-sync', () => {
     cache = null;
+    cacheName = '';
     cacheEpoch += 1;
     pending = null;
-    refresh().catch(() => {});
+    load().catch(() => {});
   });
   /*
-   * The administrator and visitors usually have different browser
-   * sessions. Refresh the public catalogue periodically so a change to
-   * payment mode, plans, locks or comments propagates without requiring a
-   * manual reload. Focus/visibility keep the first return to the site fast.
+   * No polling and no focus/visibility re-read: the stored catalogue expires
+   * with the 16:00 UTC cycle, and the next load() after the boundary reads
+   * it once.
    */
-  // No 30 s polling: the catalogue is re-read at the 16:00 UTC programme
-  // boundary and, on return to the app, only when the copy is old.
-  const RESUME_REFRESH_AFTER_MS = 15 * 60 * 1000;
-  let lastRefreshAt = Date.now();
-  window.addEventListener('cid:site-config-loaded', () => { lastRefreshAt = Date.now(); });
-  window.addEventListener('cid:programme-boundary', () => refresh().catch(() => {}));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible'
-      && Date.now() - lastRefreshAt > RESUME_REFRESH_AFTER_MS) {
-      refresh().catch(() => {});
-    }
-  });
 })();

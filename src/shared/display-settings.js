@@ -10,14 +10,17 @@
  *   - "accueil:on:<feature_key>"        Tableau shortcut shown on Accueil
  *
  * localStorage first: the last known settings are applied synchronously at
- * startup, then revalidated in the background at most every 15 minutes (or
- * at once after an administrator saves). The page never waits for it.
+ * startup. Global network policy: the stored copy is valid for the current
+ * 16:00 UTC cycle (re-read once after the boundary, or at once after an
+ * administrator saves). No focus / visibility re-read. The page never waits
+ * for it.
  */
 (function installCidDisplaySettings() {
   'use strict';
 
   const STORAGE_KEY = 'cidmap:display-settings:v1';
-  const REVALIDATE_AFTER_MS = 15 * 60 * 1000;
+  // Upper bound; the 16:00 UTC cycle normally expires the copy first.
+  const REVALIDATE_AFTER_MS = 24 * 60 * 60 * 1000;
   const HOME_TYPES = ['cross', 'rejected', 'matrix'];
   const HOME_LABELS = { cross: 'Croix nationale', rejected: 'Boules rejetées', matrix: 'Matrice' };
   const TABLEAUX = Object.freeze([
@@ -152,7 +155,12 @@
   }
 
   function revalidate({ force = false } = {}) {
-    if (!force && sections && Date.now() - savedAt < REVALIDATE_AFTER_MS) return Promise.resolve(snapshot());
+    const currentCycle = window.cidCycle?.isCurrent
+      ? window.cidCycle.isCurrent(savedAt)
+      : Date.now() - savedAt < REVALIDATE_AFTER_MS;
+    if (!force && sections && currentCycle && Date.now() - savedAt < REVALIDATE_AFTER_MS) {
+      return Promise.resolve(snapshot());
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(snapshot());
     if (pending) return pending;
     pending = (async () => {
@@ -223,8 +231,5 @@
   window.addEventListener('cid:feed-rendered', applyHomeShortcuts);
   window.addEventListener('cid:home-view-restored', applyHomeShortcuts);
   window.addEventListener('online', () => { revalidate().catch(() => {}); });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') revalidate().catch(() => {});
-  });
   window.setTimeout(() => { revalidate().catch(() => {}); }, 0);
 })();

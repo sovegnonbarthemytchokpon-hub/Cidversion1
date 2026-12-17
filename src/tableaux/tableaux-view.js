@@ -3341,7 +3341,6 @@ import {
    */
   const PROGRAMS_SNAPSHOT_NAME = 'tableaux-programs-snapshot';
   const PROGRAMS_SNAPSHOT_VERSION = 1;
-  const RESUME_ACCESS_MAX_AGE_MS = 15 * 60 * 1000;
 
   function snapshotIdentity() {
     /*
@@ -3671,8 +3670,43 @@ import {
       && (!payload.standby || standbyHasRealValues(payload.standby));
   }
 
+  /*
+   * 16:00 UTC cycle, FIFO history: the publication read for the current
+   * programme date is also stored as entry 0 of the nine-date history, so
+   * the archive prefetch does not request the same day a second time. At
+   * the next boundary it simply slides down one position (the oldest date
+   * is pruned locally by programme-sync.js); past dates are never re-read.
+   */
+  function currentProgrammeIso() {
+    return String(window.cidProgrammeClock?.programmeDateIso?.() || '').slice(0, 10);
+  }
+
+  function programmesHaveFeature(programs, featureKey) {
+    if (featureKey === 'tableaux-standby') return standbyHasRealValues(programs?.standby);
+    if (featureKey === 'tableaux-created') return Array.isArray(programs?.createdPrograms);
+    const id = Object.keys(PLAN_FEATURES).find((planId) => PLAN_FEATURES[planId] === featureKey);
+    return id ? planHasRealValues(programs?.plans?.[id]) : false;
+  }
+
+  function mirrorCurrentIntoHistory(programs, features) {
+    const history = window.cidHistoryCache;
+    if (!history?.write || !programs || programs.errors?.length) return;
+    const iso = programs.date instanceof Date
+      ? dateToIso(programs.date)
+      : String(programs.date || '').slice(0, 10);
+    if (!iso || iso !== currentProgrammeIso()) return;
+    const payload = { ...programs, date: iso };
+    [...new Set(features || [])].forEach((featureKey) => {
+      if (!programmesHaveFeature(programs, featureKey)) return;
+      const key = history.key({ kind: 'tableaux', date: iso, featureKey });
+      if (history.read(key)?.current) return;
+      history.write(key, payload);
+    });
+  }
+
   function writeProgramsSnapshot(programs) {
     if (!window.cidPersistentCache?.write) return;
+    mirrorCurrentIntoHistory(programs, currentAccessState?.__serverVerifiedTableaux || []);
     window.cidPersistentCache.write(
       PROGRAMS_SNAPSHOT_NAME,
       snapshotIdentity(),
@@ -3859,7 +3893,8 @@ import {
       finishRender(view);
       // Quiet entitlement revalidation; a changed grant repaints through
       // the cid:feature-access-changed listener.
-      if (!offline) window.cidFeatureAccess?.fresh?.(RESUME_ACCESS_MAX_AGE_MS)?.catch?.(() => {});
+      // Navigation reuse: no request while the access answer is recent.
+      if (!offline) window.cidFeatureAccess?.load?.()?.catch?.(() => {});
       return;
     }
     if (!localSnapshot) setRemoteStatus('Calcul en cours', 'loading');
@@ -4229,6 +4264,13 @@ import {
      * locally at once; the stored publication is replaced only once the
      * 16:00 boundary has passed (render() decides from localStorage).
      */
+    /*
+     * Global network policy: resuming the app is local only (expiry dates
+     * re-checked on the stored access, no request). New programmes are only
+     * fetched at the 16:00 UTC boundary — programme-sync.js dispatches
+     * cid:programme-boundary on resume when the boundary passed while the
+     * app was asleep, which runs the single refresh below.
+     */
     let lastResumeAt = 0;
     const revalidateBeforePaint = () => {
       if (document.visibilityState === 'hidden') return;
@@ -4238,7 +4280,6 @@ import {
       lastResumeAt = now;
       const access = seededAccess();
       if (access) applyTableauxAccess(access);
-      render().catch(() => {});
     };
     document.addEventListener('visibilitychange', revalidateBeforePaint);
     window.addEventListener('focus', revalidateBeforePaint);
@@ -4362,6 +4403,23 @@ import {
       ) {
         return currentPrograms;
       }
+      const isCurrentProgramme = Boolean(dateKey)
+        && dateKey === currentProgrammeIso()
+        && !document.body.classList.contains('anticipation-active');
+      /*
+       * Today's publication already stored on the device for this 16:00 UTC
+       * cycle (Tableaux view opened earlier): reused, no second request.
+       */
+      if (isCurrentProgramme) {
+        const local = readLocalSnapshot(seededAccess());
+        const localIso = local?.payload?.date instanceof Date ? dateToIso(local.payload.date) : '';
+        const wantedKey = normalizeTableauxFeature(featureKey || '');
+        if (local && isSnapshotCurrent(local) && localIso === dateKey
+          && (!wantedKey || local.features.includes(wantedKey))
+          && bundleHasFeature(local.payload, featureKey)) {
+          return local.payload;
+        }
+      }
       const date = parseDate(dateKey);
       // One live access read covers the whole nine-date sync.
       const featureAccess = window.cidFeatureAccess;
@@ -4369,7 +4427,27 @@ import {
         ? featureAccess.fresh(60 * 1000)
         : featureAccess?.refresh?.());
       const verifiedFeatures = await verifyTableauxAccessSet();
-      return loadRemotePrograms(date, access || null, verifiedFeatures, { isolated: true });
+      const programs = await loadRemotePrograms(date, access || null, verifiedFeatures, { isolated: true });
+      /*
+       * The single read of the new publication also seeds the Tableaux
+       * view's own copy, so opening Tableaux afterwards in the same cycle
+       * paints it without another request.
+       */
+      if (isCurrentProgramme && programs && !programs.errors?.length
+        && window.cidPersistentCache?.write) {
+        const features = [...verifiedFeatures].filter((key) => programmesHaveFeature(programs, key));
+        if (features.length) {
+          window.cidPersistentCache.write(PROGRAMS_SNAPSHOT_NAME, snapshotIdentity(), {
+            version: PROGRAMS_SNAPSHOT_VERSION,
+            features,
+            payload: {
+              ...programs,
+              date: programs.date instanceof Date ? dateToIso(programs.date) : programs.date
+            }
+          });
+        }
+      }
+      return programs;
     };
     window.addEventListener('cid:early-access-unlocked', (event) => {
       if (event.detail?.featureKey !== 'tableaux-universelle'

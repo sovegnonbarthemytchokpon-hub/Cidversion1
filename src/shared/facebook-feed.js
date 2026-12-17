@@ -2814,7 +2814,8 @@ async function refreshPostComments(post) {
         comments.map((comment) => comment.user_id)
       );
       post.__cidCommentMetrics = await listCommentMetrics(
-        comments.map((comment) => comment.id)
+        comments.map((comment) => comment.id),
+        { drawId: postId }
       );
       count.textContent = String(comments.length);
       if (label) label.textContent = `commentaire${comments.length === 1 ? '' : 's'}`;

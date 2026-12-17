@@ -818,7 +818,8 @@
     // user_language_preferences row. Reapply it after login/logout so a
     // previous account's locale can never remain visible in this SPA tab.
     preferredLocaleOverride = '';
-    window.cidSiteConfig?.refresh?.().catch?.(() => {});
+    // Stored per account + locale (network policy): no forced re-read.
+    window.cidSiteConfig?.load?.().catch?.(() => {});
   });
   window.addEventListener('cid:language-change', () => {
     // Dynamic modules may have rendered after the first pass.

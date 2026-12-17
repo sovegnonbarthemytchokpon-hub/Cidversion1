@@ -31,6 +31,7 @@
   const UPDATE_CHECK_MIN_INTERVAL_MS = 5 * 60 * 1000;
   const HOURLY_MS = 60 * 60 * 1000;
   const RELOAD_GUARD_KEY = 'cidmap:sw-reloaded-at';
+  const IDLE_RELOAD_MS = 6000;
   const hadController = Boolean(navigator.serviceWorker.controller);
   let lastUpdateCheck = 0;
   let reloadPending = false;
@@ -66,8 +67,20 @@
     if (reloadPending) return;
     reloadPending = true;
     window.dispatchEvent(new CustomEvent('cid:pwa-updated'));
+    /*
+     * Transparent swap: in the background at once; in the foreground only
+     * once the visitor is idle and not typing, so a form or a scroll in
+     * progress is never interrupted. The data on screen comes back from the
+     * local Cache-First stores in the first frame of the new release.
+     */
+    const typing = () => {
+      const active = document.activeElement;
+      return Boolean(active && (active.isContentEditable
+        || /^(?:INPUT|TEXTAREA|SELECT)$/.test(active.tagName || '')));
+    };
     const attempt = () => {
-      if (document.visibilityState === 'hidden' || Date.now() - lastInteraction > 2500) {
+      if (document.visibilityState === 'hidden'
+        || (Date.now() - lastInteraction > IDLE_RELOAD_MS && !typing())) {
         reloadOnce();
         return true;
       }

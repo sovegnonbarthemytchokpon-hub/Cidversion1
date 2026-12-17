@@ -59,6 +59,7 @@ export function readHistoryPayload(key, userId = identity()) {
       value: envelope.payload,
       savedAt,
       age: Math.max(0, Date.now() - savedAt),
+      current: window.cidCycle?.isCurrent?.(savedAt) === true,
       stale: Date.now() - savedAt > STALE_AFTER_MS
     };
   } catch (_) {
@@ -71,12 +72,19 @@ export function writeHistoryPayload(key, payload, userId = identity()) {
     return false;
   }
   try {
-    localStorage.setItem(storageKey(key, userId), JSON.stringify({
+    const savedAt = Date.now();
+    const fullKey = storageKey(key, userId);
+    localStorage.setItem(fullKey, JSON.stringify({
       version: CACHE_VERSION,
       key,
-      savedAt: Date.now(),
+      savedAt,
+      // 16:00 UTC publication cycle of this copy and its expiry.
+      cycle: window.cidCycle?.id?.(savedAt) || '',
+      expiresAt: window.cidCycle?.end?.(savedAt) || 0,
       payload
     }));
+    // Background copy into Cache Storage (restored if localStorage is evicted).
+    window.cidCycleCache?.mirror?.(fullKey);
     window.dispatchEvent(new CustomEvent('cid:history-cache-written', {
       detail: { key, userId: safePart(userId) }
     }));

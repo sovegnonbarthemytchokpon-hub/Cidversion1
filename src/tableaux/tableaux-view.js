@@ -217,6 +217,28 @@ import {
 
   const get = (id) => document.getElementById(id);
 
+  /*
+   * A published plan carries at least one non-zero digit in its key, code,
+   * satellites, NAP or cross. A plan made only of empty/zero placeholders
+   * ("000000" / "00") is a masked or not-yet-available answer: it must never
+   * be treated as a complete publication nor overwrite real values.
+   */
+  function planHasRealValues(plan) {
+    if (!plan || typeof plan !== 'object') return false;
+    try {
+      return /[1-9]/.test(JSON.stringify([
+        plan.key, plan.code, plan.filter, plan.addition,
+        plan.satellites, plan.nap, plan.cross, plan.rows
+      ]));
+    } catch (_) {
+      return false;
+    }
+  }
+  function standbyHasRealValues(standby) {
+    return Array.isArray(standby?.rows)
+      && standby.rows.some((row) => /[1-9]/.test(String(row?.nap2 ?? '') + String(row?.permutation ?? '')));
+  }
+
   function ensureTableauComponents() {
     const view = get(VIEW_ID);
     if (!view) return tableauComponents;
@@ -279,6 +301,9 @@ import {
     if (!payload) return;
     const planId = id === 'balsa' ? 'balsa' : id;
     if (['universal', 'intuition', 'oracle', 'lnb', 'balsa'].includes(planId)) {
+      // A zero-only answer is reconciled by the aggregate render (which
+      // keeps the last real copy); it never repaints a card with 000000.
+      if (!planHasRealValues(payload)) return;
       const plan = { ...(payload || {}), id: planId };
       renderPlans([plan]);
       if (planId === 'universal') {
@@ -300,6 +325,7 @@ import {
       return;
     }
     if (id === 'standby') {
+      if (!standbyHasRealValues(payload)) return;
       renderStandby(payload);
       return;
     }
@@ -1607,6 +1633,7 @@ import {
         delete ui.view.dataset.tableauxCollectivePlan;
         ui.view.scrollTop = 0;
         renderTableauxSections(currentAccessState);
+        refreshOnEntry();
       });
     });
     allPortfolios.forEach((portfolio) => {
@@ -3377,10 +3404,17 @@ import {
     Object.entries(value.payload.plans || {}).forEach(([id, plan]) => {
       if (usable.has(PLAN_FEATURES[id])) plans[id] = plan;
     });
+    const realFor = (key) => {
+      if (key === 'tableaux-standby') return standbyHasRealValues(value.payload.standby);
+      if (key === 'tableaux-created') return Array.isArray(value.payload.createdPrograms);
+      const id = Object.keys(PLAN_FEATURES).find((planId) => PLAN_FEATURES[planId] === key);
+      return id ? planHasRealValues(value.payload.plans?.[id]) : true;
+    };
     return {
       savedAt: Number(cached.savedAt) || 0,
-      // Every Tableau the visitor can open now is already on the device.
-      complete: allowed.every((key) => usable.has(key)),
+      // Every Tableau the visitor can open now is already on the device,
+      // with real published values (never a frozen 000000 placeholder).
+      complete: allowed.every((key) => usable.has(key) && realFor(key)),
       features: [...usable],
       payload: {
         ...value.payload,
@@ -3629,6 +3663,14 @@ import {
     return snapshot.savedAt >= boundary;
   }
 
+  function snapshotHasRealValues(snapshot) {
+    const payload = snapshot?.payload;
+    if (!payload) return false;
+    const plans = Object.values(payload.plans || {}).filter(Boolean);
+    return plans.every(planHasRealValues)
+      && (!payload.standby || standbyHasRealValues(payload.standby));
+  }
+
   function writeProgramsSnapshot(programs) {
     if (!window.cidPersistentCache?.write) return;
     window.cidPersistentCache.write(
@@ -3651,11 +3693,25 @@ import {
    * snapshot; keys that succeeded keep the fresh server value.
    */
   function mergeWithSnapshot(programs, snapshot) {
-    if (!snapshot?.payload || !programs?.errors?.length) return programs;
-    const failed = new Set(programs.errors.map((error) => error.key));
+    if (!snapshot?.payload || !programs) return programs;
+    const sameDate = (() => {
+      const a = programs.date instanceof Date ? dateToIso(programs.date) : String(programs.date || '').slice(0, 10);
+      const b = snapshot.payload.date instanceof Date ? dateToIso(snapshot.payload.date) : String(snapshot.payload.date || '').slice(0, 10);
+      return Boolean(a) && a === b;
+    })();
+    const failed = new Set((programs.errors || []).map((error) => error.key));
+    // Same publication date: a zero-only fresh plan (masked or transient
+    // answer) keeps the real copy already validated on this device. Access
+    // masking is still applied afterwards by applyTableauxAccess().
+    const emptied = sameDate
+      ? Object.entries(snapshot.payload.plans || {})
+        .filter(([id, plan]) => planHasRealValues(plan) && !planHasRealValues(programs.plans?.[id]))
+        .map(([id]) => id)
+      : [];
+    if (!failed.size && !emptied.length) return programs;
     const plans = { ...(programs.plans || {}) };
     Object.entries(snapshot.payload.plans || {}).forEach(([id, plan]) => {
-      if (failed.has(id) && !plans[id]) plans[id] = plan;
+      if ((failed.has(id) && !plans[id]) || emptied.includes(id)) plans[id] = plan;
     });
     const standby = failed.has('standby')
       ? snapshot.payload.standby || programs.standby
@@ -3834,7 +3890,8 @@ import {
       renderProgramDetails(snapshot.payload);
       maskUnavailablePrograms(snapshot.payload);
     }
-    if (snapshot && (isSnapshotCurrent(snapshot) || navigator.onLine === false)) {
+    if (snapshot && ((!force && isSnapshotCurrent(snapshot) && snapshotHasRealValues(snapshot))
+      || navigator.onLine === false)) {
       setRemoteStatus(
         navigator.onLine === false
           ? 'Hors ligne : dernières données enregistrées affichées.'
@@ -3856,9 +3913,9 @@ import {
     try {
       const verifiedFeatures = new Set(currentAccessState?.__serverVerifiedTableaux || []);
       const fresh = await loadRemotePrograms(date, currentAccessState, verifiedFeatures);
-      if (!date && !fresh?.errors?.length) writeProgramsSnapshot(fresh);
       // A failed or slow key never replaces its cached value with 00.
       programs = mergeWithSnapshot(fresh, fallbackSnapshot);
+      if (!date && !fresh?.errors?.length) writeProgramsSnapshot(programs);
       if (programs?.date instanceof Date && !Number.isNaN(programs.date.getTime())) {
         currentDate = programs.date;
       }
@@ -3904,11 +3961,34 @@ import {
     }
   }
 
-  function mount() {
+  /*
+   * Every entry into Tableaux (menu click, re-click, catalogue/Tableau
+   * switch, back navigation) asks the server for the latest publication.
+   * The device copy is painted first; offline, it stays on screen. Calls
+   * made in quick succession share one request.
+   */
+  let entryRefresh = null;
+  let entryRefreshAt = 0;
+  function refreshOnEntry() {
+    const now = Date.now();
+    if (entryRefresh && now - entryRefreshAt < 4000) return entryRefresh;
+    entryRefreshAt = now;
+    entryRefresh = render(null, { force: navigator.onLine !== false })
+      .catch((error) => {
+        console.warn('Rechargement des Tableaux indisponible', error);
+      })
+      .finally(() => {
+        entryRefresh = null;
+      });
+    return entryRefresh;
+  }
+
+  function mount({ force = false } = {}) {
     const view = get(VIEW_ID);
     if (!view || view.dataset.mounted === 'true') {
       if (!view) return Promise.resolve();
-      return render();
+      if (mountPromise) return mountPromise;
+      return force ? refreshOnEntry() : render();
     }
     view.dataset.layoutFreeze = 'v1';
     if (mountPromise) return mountPromise;
@@ -3944,7 +4024,7 @@ import {
     }
     mountPromise = Promise.resolve(resolveTableauxAdminAccess())
       .catch(() => false)
-      .then(() => render())
+      .then(() => (force ? refreshOnEntry() : render()))
       .catch((error) => {
       // The device copy stays on screen when hydration is unavailable.
       console.warn('Hydratation serveur des tableaux indisponible', error);
@@ -4039,7 +4119,7 @@ import {
       // Dynamic legacy styles can change the header metrics. Re-read after
       // they are attached, then settle once more after the first DOM paint.
       syncTableauxViewport({ resetScroll: true });
-      return mount();
+      return mount({ force: true });
     }).then(() => {
       if (routedFeature) {
         window.requestAnimationFrame(() => focusTableauFeature(routedFeature));
@@ -4325,6 +4405,7 @@ import {
         markTableauxProgrammaticScroll();
         scheduleTableauxViewportSync({ resetScroll: true, settle: true });
         get(VIEW_ID)?.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+        refreshOnEntry();
         return;
       }
       showTableauxView();

@@ -20,7 +20,7 @@ const CODE_NETWORK_TIMEOUT_MS = 3000;
 // can afford to wait for the full stylesheet on a slow mobile network.
 const INSTALL_NETWORK_TIMEOUT_MS = 20000;
 const CODE_PATH = /\.(?:css|mjs|js|html?)$/i;
-const APP_CSS = '/src/styles/app.css?v=unified-v15-anticipe-links';
+const APP_CSS = '/src/styles/app.css?v=unified-v16-history-fullwidth';
 
 // The current shell, styles, fonts, and images are precached. The remaining
 // scripts are cached as they are requested and are also warmed here where
@@ -92,9 +92,9 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/categories-view.js?navigation-v13-calculator-visible',
   '/src/shared/anticipation-view.js?anticipation-v19-timeline',
   '/src/shared/croix-section.js?history-local-first-v7-date-reset',
-  '/src/shared/publication-history-view.js?publication-history-v12-uniform-mould',
+  '/src/shared/publication-history-view.js?publication-history-v13-fullwidth',
   '/src/shared/affichageSecurise.js',
-  '/src/tableaux/tableaux-view.js?tableaux-unified-v12-dechiffrement',
+  '/src/tableaux/tableaux-view.js?tableaux-unified-v13-entry-refresh',
   '/src/croix/image-scanner.js',
   '/src/modules/croix-nationale/CroixNationaleView.js',
   '/src/modules/boules-rejetees/BoulesRejeteesView.js',

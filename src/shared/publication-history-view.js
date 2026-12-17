@@ -627,7 +627,20 @@ import {
   }
 
   function hydrateHistoricalTableau(card, payload, featureKey, date) {
-    const mount = card?.querySelector('[data-history-tableau-mount]');
+    let mount = card?.querySelector('[data-history-tableau-mount]');
+    if (!mount && card) {
+      /*
+       * A card painted before any cached copy only holds the sync
+       * placeholder. Mount the official portfolio slot now so the fresh
+       * payload is painted instead of leaving the card empty or on 00.
+       */
+      const body = card.querySelector('.cid-publication-history__body');
+      if (!body) return;
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML = tableauVisualMarkup(normalizeTableauFeatureKey(featureKey));
+      mount = wrapper.firstElementChild;
+      body.replaceChildren(mount);
+    }
     if (!mount) return;
     const normalizedFeatureKey = normalizeTableauFeatureKey(featureKey);
     const source = tableauSource(normalizedFeatureKey);
@@ -659,11 +672,15 @@ import {
       'repeat(2, minmax(0, 1fr))',
       'important'
     );
-    // Same dense pairing as the live publication (key + cross, tables).
-    clone.style.setProperty('gap', '8px', 'important');
+    // Same dense pairing and inner gutter as the live publication card
+    // (key + cross side by side, tables below), so the archive card is the
+    // exact Tableaux card at full mobile width.
+    clone.style.setProperty('gap', '6px clamp(8px, 2.2vw, 14px)', 'important');
     clone.style.setProperty('width', '100%', 'important');
     clone.style.setProperty('min-width', '0', 'important');
-    clone.style.setProperty('padding', isCreated ? '10px 8px' : '0 10px', 'important');
+    clone.style.setProperty('max-width', 'none', 'important');
+    clone.style.setProperty('margin', '0', 'important');
+    clone.style.setProperty('padding', isCreated ? '10px 12px' : '0 12px 2px', 'important');
     if (!isCreated) {
       clone.querySelectorAll('[id]').forEach((element) => {
         element.removeAttribute('id');

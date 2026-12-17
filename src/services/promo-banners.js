@@ -84,6 +84,8 @@
     root.innerHTML = content;
     if (visibleBanners.length > 1) {
       timer = window.setInterval(() => {
+        // No carousel rotation (DOM rebuild) while the app is hidden.
+        if (document.visibilityState === 'hidden') return;
         index = (index + 1) % visibleBanners.length;
         render(access);
       }, 6500);

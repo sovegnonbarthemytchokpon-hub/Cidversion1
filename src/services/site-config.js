@@ -46,9 +46,36 @@
     return cache;
   }
 
+  /*
+   * Optional read-only presentation route. When the deployment does not
+   * serve it (404), it is not requested again during this browser session:
+   * a missing route must not add a request to every access read.
+   */
+  const PLATFORM_MISSING_KEY = 'cidmap:platform-config-missing';
+  function platformConfigRequest() {
+    try {
+      if (sessionStorage.getItem(PLATFORM_MISSING_KEY) === '1') return Promise.resolve(null);
+    } catch (_) {}
+    return fetch('/api/config/platform', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store'
+    })
+      .then((response) => {
+        if (response.status === 404) {
+          try { sessionStorage.setItem(PLATFORM_MISSING_KEY, '1'); } catch (_) {}
+          return null;
+        }
+        if (!response.ok) return null;
+        const type = response.headers.get('Content-Type') || '';
+        return /json/i.test(type) ? response.json() : null;
+      })
+      .catch(() => null);
+  }
+
   async function requestRemote(requestEpoch = cacheEpoch) {
     if (pending) return pending;
     let request;
+    const requestStartedAt = Date.now();
     request = (async () => {
       const bridge = await window.cidSupabaseReady;
       if (!bridge?.client?.functions?.invoke) return null;
@@ -57,12 +84,7 @@
           'subscription-access',
           { body: { action: 'state', localeCode: requestedLocale() } }
         ),
-        fetch('/api/config/platform', {
-          headers: { Accept: 'application/json' },
-          cache: 'no-store'
-        })
-          .then((response) => response.ok ? response.json() : null)
-          .catch(() => null)
+        platformConfigRequest()
       ]);
       if (error || !data?.ok) return null;
       if (requestEpoch !== cacheEpoch) return cache;
@@ -96,7 +118,15 @@
           : {},
         accessRules: normalize(access.rules),
         earlyAccessRules: normalize(access.earlyAccessRules),
-        updatedAt: Date.now()
+        updatedAt: Date.now(),
+        /*
+         * The same `subscription-access` answer also carries the account
+         * state. feature-access reuses it (when this request started after
+         * its own read began) instead of invoking the function a second
+         * time: one round trip instead of two on a weak connection.
+         */
+        __access: data.access || null,
+        __requestStartedAt: requestStartedAt
       };
       return publish(nextCache);
     })().catch(() => null).finally(() => {

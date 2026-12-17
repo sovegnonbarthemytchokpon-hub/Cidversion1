@@ -595,7 +595,19 @@
     });
     if (document.body) observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
     refreshAdapters();
-    setInterval(refreshAdapters, 1000);
+    /*
+     * The observer above already reacts to every route/content change. The
+     * former one-second loop re-ran every adapter even when nothing moved,
+     * which cost CPU and battery on Android/iOS. A slow safety pass remains,
+     * skipped while the app is in the background.
+     */
+    setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      refreshAdapters();
+    }, 5000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshAdapters();
+    });
   }
 
   if (document.readyState === 'loading') {

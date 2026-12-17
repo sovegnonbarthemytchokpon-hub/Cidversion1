@@ -656,7 +656,13 @@
       }
       render();
     });
-    window.setInterval(render, 60000);
+    // Local countdown refresh only; skipped while the app is in the background.
+    window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') render();
+    }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') render();
+    });
     render();
   }
 

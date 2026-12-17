@@ -303,6 +303,8 @@ if (document.readyState === 'loading') {
 
 let lastCrossDate = '';
 setInterval(() => {
+  // Nothing to repaint while the app is in the background (mobile battery).
+  if (document.visibilityState === 'hidden') return;
   let current = '';
   try { current = window.cidProgrammeState?.selectedDate || ''; } catch (_) {}
   if (current !== lastCrossDate) {

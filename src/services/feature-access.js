@@ -199,6 +199,7 @@
     const requestEpoch = authEpoch;
     pending = (async () => {
       if (isOffline()) return publish(offlineAccess());
+      const loadStartedAt = Date.now();
       // The secure database is the source of truth for the paid catalogue.
       // Force the public configuration boundary to re-read it as well.
       const config = await (window.cidSiteConfig?.refresh?.() || Promise.resolve(null))
@@ -224,7 +225,18 @@
       // still enough to lock or reveal the paid sections.
       const bridge = await window.cidSupabaseReady;
       let accountAccess = null;
-      if (bridge?.client?.functions?.invoke) {
+      /*
+       * The configuration read above invoked the same `subscription-access`
+       * action with the current session. Reuse its answer when that request
+       * started after this read began (never an older, shared request that
+       * may predate a login/logout).
+       */
+      if (config?.__access
+        && Number(config.__requestStartedAt) >= loadStartedAt
+        && requestEpoch === authEpoch) {
+        accountAccess = config.__access;
+      }
+      if (!accountAccess && bridge?.client?.functions?.invoke) {
         try {
           const { data, error } = await bridge.client.functions.invoke('subscription-access', {
             body: {

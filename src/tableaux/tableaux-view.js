@@ -828,7 +828,44 @@ import {
     }
   }
 
-  async function resolveTableauxAdminAccess() {
+  /*
+   * The administrator role is checked once per account and per session
+   * (auth check + protected function). Anticipé, Tableaux and every resume
+   * used to repeat both round trips before painting, which delayed the cards
+   * on a weak mobile connection. The answer is reused for the same account
+   * and re-read after an account change, a reconnection or an admin update.
+   */
+  let adminAccessMemo = { userId: null, promise: null };
+  function forgetTableauxAdminAccess() {
+    adminAccessMemo = { userId: null, promise: null };
+  }
+  function resolveTableauxAdminAccess() {
+    const userId = String(window.cidAuthCurrentUserId || '');
+    if (adminAccessMemo.promise && adminAccessMemo.userId === userId) {
+      return adminAccessMemo.promise.then((allowed) => {
+        if (String(window.cidAuthCurrentUserId || '') === userId) {
+          window.cidIsAdmin = allowed === true;
+          setTableauxAdminAccess(allowed === true);
+        }
+        return allowed === true;
+      });
+    }
+    const offlineAtStart = navigator.onLine === false;
+    const promise = resolveTableauxAdminAccessLive();
+    adminAccessMemo = { userId, promise };
+    promise.then((allowed) => {
+      // A negative answer read offline is not kept: retry when online.
+      if ((offlineAtStart || navigator.onLine === false) && allowed !== true
+        && adminAccessMemo.promise === promise) forgetTableauxAdminAccess();
+    }, () => {
+      if (adminAccessMemo.promise === promise) forgetTableauxAdminAccess();
+    });
+    return promise;
+  }
+  window.addEventListener('online', forgetTableauxAdminAccess);
+  window.addEventListener('cid:admin-access-updated', forgetTableauxAdminAccess);
+
+  async function resolveTableauxAdminAccessLive() {
     const expectedUserId = String(window.cidAuthCurrentUserId || '');
     /*
      * The account administrator is authenticated by Supabase. Confirm the

@@ -44,9 +44,9 @@ export async function fetchHistoryPayload({ kind, date, featureKey = '' } = {}) 
   } else if (kind === 'rejected') {
     payload = await fetchRejectedBalls({ programmeDate });
   } else {
-    payload = await window.cidFetchTableauxForDate?.(programmeDate);
-    // The existing Tableaux loader returns the date bundle in one response.
-    void featureKey;
+    // The existing Tableaux loader returns the date bundle in one response;
+    // the requested Tableau lets it skip an in-memory copy that lacks it.
+    payload = await window.cidFetchTableauxForDate?.(programmeDate, featureKey);
   }
   return assertPayload(kind, payload, programmeDate);
 }

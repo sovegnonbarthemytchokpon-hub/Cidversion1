@@ -46,6 +46,11 @@
     /^cidmap:session-status:v1$/,
     // Administrator display choices (Tableaux / Accueil), read before paint.
     /^cidmap:display-settings:v1$/,
+    // Global network policy (src/shared/network-policy.js): social counters,
+    // configuration catalogue and the /auth/v1/user answer.
+    /^cidmap:social-cache:v1:/,
+    /^cidmap:config-cache:v1:/,
+    /^cidmap:auth-user:v1$/,
     /^cidgroup\.feed-hydration\.v40$/,
     /^cidgroup\.cross\.official.*v40/
   ];

@@ -2628,8 +2628,10 @@ import { SECURE_DISPLAY } from '/src/shared/affichageSecurise.js';
   function checkAccessInBackground() {
     // A recent answer (< 60 s) is reused; a changed answer re-renders via
     // the cid:feature-access-changed listener below.
+    // Global network policy: navigation / focus reuse the recent answer
+    // (cidFeatureAccess.load) instead of forcing a read every minute.
     Promise.resolve(
-      callGlobalMethod('cidFeatureAccess', 'fresh', 60 * 1000)
+      callGlobalMethod('cidFeatureAccess', 'load')
     ).catch(() => {});
   }
 

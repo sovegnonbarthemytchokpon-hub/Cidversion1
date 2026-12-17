@@ -19,6 +19,41 @@ async function getUser(action = 'effectuer cette action') {
   return { bridge, user };
 }
 
+/*
+ * Global network policy (src/shared/network-policy.js): social reads are
+ * served from localStorage first. Supabase is only contacted when the user
+ * really clicked the related action (like, share, comment, opening the
+ * comments) or when nothing is stored yet on this device. Mutations mark an
+ * intent so the read that follows them gets the server answer.
+ */
+function socialPolicy() {
+  return window.cidNetworkPolicy?.social || null;
+}
+
+function markSocialIntent(...scopes) {
+  scopes.flat().forEach((scope) => {
+    if (scope) window.cidNetworkPolicy?.markIntent?.(String(scope));
+  });
+}
+
+// Local account id (session envelope, no request): counters such as
+// « liked » depend on the viewer.
+async function viewerIdentity() {
+  try {
+    const bridge = await window.cidSupabaseReady;
+    const session = await bridge?.getSession?.();
+    return String(session?.user?.id || '').trim() || 'visitor';
+  } catch (_) {
+    return 'visitor';
+  }
+}
+
+function socialRead(options) {
+  const policy = socialPolicy();
+  if (!policy) return Promise.resolve().then(options.fetcher);
+  return policy.read(options);
+}
+
 function isMissingRpc(error, functionName) {
   const code = String(error?.code || '');
   const message = String(error?.message || '');
@@ -57,17 +92,34 @@ export async function listPublicProfiles(userIds = []) {
   const profiles = new Map();
   if (!ids.length) return profiles;
 
+  // Public names rarely change: stored ones are reused, only unknown ids
+  // are requested.
+  const policy = socialPolicy();
+  const missing = ids.filter((id) => {
+    const entry = policy?.peek?.('profile', id, 'public');
+    if (entry?.value) profiles.set(id, entry.value);
+    return !entry;
+  });
+  if (!missing.length) return profiles;
+
   try {
     const bridge = await getBridge();
     const { data, error } = await bridge.client
       .from('profiles')
       .select('id,full_name')
-      .in('id', ids);
+      .in('id', missing);
     if (error) throw error;
-    (Array.isArray(data) ? data : [])
-      .map(normalizePublicProfile)
-      .filter(Boolean)
-      .forEach((profile) => profiles.set(profile.id, profile));
+    const found = new Map(
+      (Array.isArray(data) ? data : [])
+        .map(normalizePublicProfile)
+        .filter(Boolean)
+        .map((profile) => [profile.id, profile])
+    );
+    missing.forEach((id) => {
+      const profile = found.get(id) || null;
+      policy?.put?.('profile', id, 'public', profile);
+      if (profile) profiles.set(id, profile);
+    });
   } catch (error) {
     // The public-profile migration is separate from the comment migration.
     // Keep comments readable if an older Supabase project has not run it yet.
@@ -81,7 +133,7 @@ export async function getPublicProfile(userId) {
   return profiles.get(String(userId || '').trim()) || null;
 }
 
-export async function listCommentMetrics(commentIds = []) {
+export async function listCommentMetrics(commentIds = [], { drawId = '' } = {}) {
   const ids = [...new Set(
     (Array.isArray(commentIds) ? commentIds : [])
       .map((id) => String(id || '').trim())
@@ -92,6 +144,25 @@ export async function listCommentMetrics(commentIds = []) {
   );
   if (!ids.length) return metrics;
 
+  /*
+   * localStorage first, per comment. Only comments never seen on this
+   * device, or the ones the user just acted on (like, opening the comments
+   * of `drawId`), are requested.
+   */
+  const policy = socialPolicy();
+  const identity = await viewerIdentity();
+  const hasIntent = (scope) => window.cidNetworkPolicy?.hasIntent?.(scope) === true;
+  const drawIntent = Boolean(drawId) && hasIntent(drawId);
+  const toFetch = ids.filter((id) => {
+    const entry = policy?.peek?.('comment-metrics', id, identity);
+    if (entry?.value && !drawIntent && !hasIntent(id)) {
+      metrics.set(id, { likes: Number(entry.value.likes) || 0, liked: Boolean(entry.value.liked) });
+      return false;
+    }
+    return true;
+  });
+  if (!toFetch.length) return metrics;
+
   try {
     const bridge = await getBridge();
     const user = await bridge.getUser().catch(() => null);
@@ -99,9 +170,10 @@ export async function listCommentMetrics(commentIds = []) {
     const { data, error } = await bridge.client
       .from('comment_likes')
       .select(columns)
-      .in('comment_id', ids);
+      .in('comment_id', toFetch);
     if (error) throw error;
 
+    toFetch.forEach((id) => metrics.set(id, { likes: 0, liked: false }));
     (Array.isArray(data) ? data : []).forEach((row) => {
       const id = String(row.comment_id || '');
       const current = metrics.get(id);
@@ -109,6 +181,7 @@ export async function listCommentMetrics(commentIds = []) {
       current.likes += 1;
       if (user && row.user_id === user.id) current.liked = true;
     });
+    toFetch.forEach((id) => policy?.put?.('comment-metrics', id, identity, metrics.get(id)));
   } catch (error) {
     // Older databases may not have the public comment-like policy yet.
     // Comments remain readable; counters simply stay at zero until migration.
@@ -121,6 +194,7 @@ export async function toggleCommentLike(commentId) {
   const { bridge, user } = await getUser('aimer ce commentaire');
   const id = String(commentId || '').trim();
   if (!id) throw new Error('Commentaire manquant.');
+  markSocialIntent(id);
 
   const rpcResult = await bridge.client.rpc('toggle_comment_like', {
     target_comment_id: id
@@ -288,14 +362,22 @@ export async function listComments(drawId) {
   }
   // Reading published comments is public when the administrator has enabled
   // the publication. Only creating a comment still requires authentication.
-  const bridge = await getBridge();
-  const { data, error } = await bridge.client
-    .from('comments')
-    .select('id,user_id,draw_id,parent_id,comment_text,status,created_at,updated_at')
-    .eq('draw_id', drawKey)
-    .order('created_at', { ascending: true });
-  if (error) throw error;
-  return (Array.isArray(data) ? data : []).map(normalizeComment);
+  // localStorage first; Supabase on a click on this publication's comments.
+  return socialRead({
+    store: 'comments',
+    key: drawKey,
+    identity: 'public',
+    fetcher: async () => {
+      const bridge = await getBridge();
+      const { data, error } = await bridge.client
+        .from('comments')
+        .select('id,user_id,draw_id,parent_id,comment_text,status,created_at,updated_at')
+        .eq('draw_id', drawKey)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []).map(normalizeComment);
+    }
+  });
 }
 
 export async function getPublicationCommentsEnabled(drawId) {
@@ -311,13 +393,23 @@ export async function getPublicationCommentsEnabled(drawId) {
     return false;
   }
   try {
-    const bridge = await getBridge();
-    const { data, error } = await bridge.client
-      .rpc('is_publication_comments_enabled', {
-        target_draw_id: drawKey
-      });
-    if (error) return false;
-    return data === true;
+    // Publication setting: stored for the current 16:00 UTC cycle.
+    const enabled = await socialRead({
+      store: 'comments-enabled',
+      key: drawKey,
+      identity: 'public',
+      cycleBound: true,
+      fetcher: async () => {
+        const bridge = await getBridge();
+        const { data, error } = await bridge.client
+          .rpc('is_publication_comments_enabled', {
+            target_draw_id: drawKey
+          });
+        if (error) throw error;
+        return data === true;
+      }
+    });
+    return enabled === true;
   } catch (_) {
     return false;
   }
@@ -337,6 +429,7 @@ export async function createComment({ drawId, text, parentId = null }) {
     throw new Error('Les commentaires sont désactivés pour cette publication.');
   }
   const { bridge, user } = await getUser('publier un commentaire');
+  markSocialIntent(drawKey);
 
   // Prefer the SECURITY DEFINER RPC. It validates auth.uid() inside
   // Supabase, writes a visible comment atomically, and avoids depending on
@@ -376,28 +469,38 @@ export async function createComment({ drawId, text, parentId = null }) {
 export async function getPostMetrics(drawId) {
   // Public counters can be read by visitors; the like/share mutations below
   // continue to require authentication.
-  const bridge = await getBridge();
-  const user = await bridge.getUser().catch(() => null);
+  // localStorage first; Supabase only after a click on this publication
+  // (or once, when the device has never stored its counters).
   const key = String(drawId);
-  const likesColumns = user ? 'user_id' : 'draw_id';
-  const [likesResult, sharesResult] = await Promise.all([
-    bridge.client.from('post_likes').select(likesColumns).eq('draw_id', key),
-    bridge.client.from('post_shares').select('draw_id').eq('draw_id', key)
-  ]);
-  if (likesResult.error) throw likesResult.error;
-  if (sharesResult.error) throw sharesResult.error;
-  const likes = Array.isArray(likesResult.data) ? likesResult.data : [];
-  return {
-    likes: likes.length,
-    shares: Array.isArray(sharesResult.data) ? sharesResult.data.length : 0,
-    liked: Boolean(user && likes.some((row) => row.user_id === user.id))
-  };
+  return socialRead({
+    store: 'post-metrics',
+    key,
+    identity: await viewerIdentity(),
+    fetcher: async () => {
+      const bridge = await getBridge();
+      const user = await bridge.getUser().catch(() => null);
+      const likesColumns = user ? 'user_id' : 'draw_id';
+      const [likesResult, sharesResult] = await Promise.all([
+        bridge.client.from('post_likes').select(likesColumns).eq('draw_id', key),
+        bridge.client.from('post_shares').select('draw_id').eq('draw_id', key)
+      ]);
+      if (likesResult.error) throw likesResult.error;
+      if (sharesResult.error) throw sharesResult.error;
+      const likes = Array.isArray(likesResult.data) ? likesResult.data : [];
+      return {
+        likes: likes.length,
+        shares: Array.isArray(sharesResult.data) ? sharesResult.data.length : 0,
+        liked: Boolean(user && likes.some((row) => row.user_id === user.id))
+      };
+    }
+  });
 }
 
 export async function togglePostLike(drawId) {
   const { bridge, user } = await getUser('aimer cette publication');
   const key = String(drawId || '').trim();
   if (!key) throw new Error('Identifiant de publication manquant.');
+  markSocialIntent(key);
 
   const { data, error } = await bridge.client.rpc('toggle_post_like', {
     target_draw_id: key
@@ -457,6 +560,7 @@ function normalizeSocialWriteError(error, entity) {
 
 export async function recordPostShare(drawId, channel = 'unknown') {
   const { bridge } = await getUser('partager cette publication');
+  markSocialIntent(String(drawId || ''));
   const { data, error } = await bridge.client.rpc('record_post_share', {
     target_draw_id: String(drawId),
     target_channel: String(channel || 'unknown')
@@ -477,30 +581,14 @@ export async function recordCoreCalculation(feature, programmeDate, payload = {}
 }
 
 export async function subscribeToFeed(callback) {
-  // Keep the real-time feed available to anonymous visitors too. RLS still
-  // decides which rows may be delivered; posting remains authenticated.
-  const bridge = await getBridge();
-  const channel = bridge.client
-    .channel('cid-feed-public')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'comments' },
-      (payload) => callback({ table: 'comments', payload })
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'post_likes' },
-      (payload) => callback({ table: 'post_likes', payload })
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'post_shares' },
-      (payload) => callback({ table: 'post_shares', payload })
-    );
-  await channel.subscribe();
-  return () => {
-    bridge.client.removeChannel(channel);
-  };
+  /*
+   * Global network policy: no realtime channel on social tables. A change
+   * made by someone else no longer triggers automatic re-reads; counters and
+   * comments refresh when the user clicks the related action. The function
+   * is kept (no-op cleanup) for existing callers.
+   */
+  void callback;
+  return () => {};
 }
 
 window.cidSocialRepository = Object.freeze({

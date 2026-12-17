@@ -179,6 +179,23 @@
 
   let lastLiveLoadAt = 0;
 
+  function grantSignature(access) {
+    if (!access) return '';
+    const list = (items) => (Array.isArray(items) ? items : [])
+      .map((item) => [
+        item?.feature_key || item?.featureKey || item?.plan_slug || item?.id || '',
+        item?.expires_at || item?.expiresAt || '',
+        item?.status || ''
+      ].join(':'))
+      .sort()
+      .join(',');
+    return [
+      list(access.featureUnlocks),
+      list(access.subscriptions || (access.subscription ? [access.subscription] : [])),
+      list(access.rules)
+    ].join('|');
+  }
+
   function publish(nextState) {
     state = nextState;
     window.dispatchEvent(new CustomEvent('cid:feature-access-changed', {
@@ -187,23 +204,50 @@
     return state;
   }
 
-  async function load() {
+  /*
+   * Navigation reuse (global network policy): a live answer of the same
+   * account is reused for this long by plain load() calls (section changes,
+   * card repaints). refresh() / load({ force: true }) stay live reads and
+   * are used after purchases, unlocks and administrator changes.
+   */
+  const NAVIGATION_REUSE_MS = 10 * 60 * 1000;
+  let liveEpoch = -1;
+
+  async function load({ force = false } = {}) {
+    if (force) preflightMemo.clear();
     /*
-     * Entitlements are deliberately not cached in localStorage or reused
-     * from a previous in-memory snapshot. A call is a live read; only an
-     * already-running request for the same auth epoch may be shared. This
-     * prevents an account switch, expiry or revocation from repainting an
-     * old Acheter/Actif state.
+     * Entitlements are not cached in localStorage (only the offline ledger
+     * below). Only an already-running request for the same auth epoch, or
+     * a recent live answer of the same epoch (navigation), may be shared.
+     * This prevents an account switch, expiry or revocation from repainting
+     * an old Acheter/Actif state.
      */
     if (pending && pendingEpoch === authEpoch) return pending;
+    if (!force && state && liveEpoch === authEpoch
+      && !state.__offline && !state.__fromLedger
+      && Date.now() - lastLiveLoadAt < NAVIGATION_REUSE_MS
+      && window.cidCycle?.isCurrent?.(lastLiveLoadAt) !== false) {
+      return state;
+    }
     const requestEpoch = authEpoch;
     pending = (async () => {
       if (isOffline()) return publish(offlineAccess());
       const loadStartedAt = Date.now();
-      // The secure database is the source of truth for the paid catalogue.
-      // Force the public configuration boundary to re-read it as well.
-      const config = await (window.cidSiteConfig?.refresh?.() || Promise.resolve(null))
-        .catch(() => null);
+      // Configuration catalogue: localStorage copy of the current 16:00 UTC
+      // cycle (site-config.js); a forced read re-reads it as well.
+      // site-config.js is a module: on the first startup read it may not be
+      // evaluated yet. Wait for it (module scripts run before
+      // DOMContentLoaded) instead of calling the function a second time.
+      if (!window.cidSiteConfig && document.readyState === 'loading') {
+        await new Promise((resolve) => {
+          document.addEventListener('DOMContentLoaded', resolve, { once: true });
+        });
+      }
+      const siteConfig = window.cidSiteConfig;
+      const config = await (
+        (force ? siteConfig?.refresh?.() : siteConfig?.load?.())
+        || Promise.resolve(null)
+      ).catch(() => null);
       const configPlans = config ? (Array.isArray(config.plans) ? config.plans : []) : [];
       const configRules = [];
       configPlans
@@ -226,12 +270,32 @@
       const bridge = await window.cidSupabaseReady;
       let accountAccess = null;
       /*
+       * Visitor (no local session) with a stored catalogue: the public
+       * catalogue already holds everything a visitor can be granted, so the
+       * function is not called again on every navigation.
+       */
+      const session = await Promise.resolve(bridge?.getSession?.()).catch(() => null);
+      if (!session?.user?.id && config && !config.__access && !force) {
+        accountAccess = {
+          plans: config.plans,
+          rules: config.accessRules,
+          settings: config.paymentSettings,
+          localization: config.localization,
+          starPrices: config.starPrices,
+          tokenPrices: config.tokenPrices,
+          earlyAccessRules: config.earlyAccessRules,
+          featureUnlocks: [],
+          earlyAccessUnlocks: [],
+          earlyAccessGrants: []
+        };
+      }
+      /*
        * The configuration read above invoked the same `subscription-access`
        * action with the current session. Reuse its answer when that request
        * started after this read began (never an older, shared request that
        * may predate a login/logout).
        */
-      if (config?.__access
+      if (!accountAccess && config?.__access
         && Number(config.__requestStartedAt) >= loadStartedAt
         && requestEpoch === authEpoch) {
         accountAccess = config.__access;
@@ -313,7 +377,12 @@
         // A full live answer lets the ledger drop revoked unlocks.
         __complete: Boolean(accountAccess)
       };
-      if (accountAccess) lastLiveLoadAt = Date.now();
+      if (accountAccess) {
+        lastLiveLoadAt = Date.now();
+        liveEpoch = requestEpoch;
+        // A live answer with different grants invalidates the preflight memo.
+        if (grantSignature(nextState) !== grantSignature(state)) originalClear();
+      }
       if (accountAccess) rememberOfflineAccess(nextState);
       return publish(nextState);
     })().catch(() => {
@@ -436,9 +505,69 @@
    * snapshot from authorising a remote loader after a grant has expired or
    * been revoked.
    */
+  /*
+   * Preflight memo (global network policy): the nine-date history sync and
+   * the Tableaux view asked the same 8 `user_can_access_tableau` questions
+   * for every date. One answer per feature is reused for the same account
+   * for a few minutes; any forced access read (purchase, unlock, admin
+   * change) or account switch clears it. The Edge Functions stay the final
+   * authority.
+   */
+  const PREFLIGHT_REUSE_MS = 15 * 60 * 1000;
+  const preflightMemo = new Map();
+  let preflightEpoch = -1;
+  // Also kept in localStorage (same account, same 16:00 UTC cycle, 15 min)
+  // so a page reload does not repeat the 8 questions.
+  const preflightStoreName = () => (
+    `tableau-preflight:${String(window.cidAuthCurrentUserId || '').trim() || 'visitor'}`
+  );
+  const policyConfig = () => window.cidNetworkPolicy?.config || null;
+  const originalClear = preflightMemo.clear.bind(preflightMemo);
+  preflightMemo.clear = () => {
+    originalClear();
+    policyConfig()?.clear?.(preflightStoreName());
+  };
+
+  function storedPreflight(featureKey) {
+    const stored = policyConfig()?.read?.(preflightStoreName(), { maxAgeMs: PREFLIGHT_REUSE_MS });
+    // Only valid for the exact grants it was answered for.
+    if (!stored || !state || stored.__grants !== grantSignature(state)) return null;
+    return typeof stored[featureKey] === 'boolean' ? stored[featureKey] : null;
+  }
+
+  function rememberPreflight(featureKey, value) {
+    const config = policyConfig();
+    if (!config) return;
+    if (!state) return;
+    const grants = grantSignature(state);
+    const stored = config.read(preflightStoreName(), { maxAgeMs: PREFLIGHT_REUSE_MS });
+    const current = stored && stored.__grants === grants ? stored : { __grants: grants };
+    config.write(preflightStoreName(), { ...current, [featureKey]: value === true });
+  }
+
   async function verifyTableauxAccess(featureKey) {
     const normalizedFeatureKey = normalizeFeatureKey(featureKey);
     if (!normalizedFeatureKey.startsWith('tableaux-')) return false;
+    if (preflightEpoch !== authEpoch) {
+      originalClear();
+      preflightEpoch = authEpoch;
+    }
+    const memo = preflightMemo.get(normalizedFeatureKey);
+    if (memo && Date.now() - memo.at < PREFLIGHT_REUSE_MS) return memo.value;
+    const stored = isOffline() ? null : storedPreflight(normalizedFeatureKey);
+    if (stored !== null) {
+      preflightMemo.set(normalizedFeatureKey, { at: Date.now(), value: Promise.resolve(stored) });
+      return stored;
+    }
+    const request = verifyTableauxAccessLive(normalizedFeatureKey);
+    preflightMemo.set(normalizedFeatureKey, { at: Date.now(), value: request });
+    request.then((value) => {
+      if (preflightEpoch === authEpoch && !isOffline()) rememberPreflight(normalizedFeatureKey, value);
+    }).catch(() => {});
+    return request;
+  }
+
+  async function verifyTableauxAccessLive(normalizedFeatureKey) {
     // Offline there is no server to ask: answer at once from the last
     // verified ledger instead of waiting for a network round-trip to fail.
     if (isOffline()) {
@@ -474,7 +603,7 @@
   window.cidFeatureAccess = Object.freeze({
     load,
     preload: () => load(),
-    refresh: () => load(),
+    refresh: () => load({ force: true }),
     /*
      * Reuse the live answer read less than maxAgeMs ago (default 60 s).
      * Archive syncs call this once per date: without it a nine-day sync
@@ -484,7 +613,7 @@
       state && !state.__offline && !state.__fromLedger
         && Date.now() - lastLiveLoadAt < Math.max(0, Number(maxAgeMs) || 0)
         ? Promise.resolve(state)
-        : load()
+        : load({ force: true })
     ),
     sessionStatus: readSessionStatus,
     /*
@@ -494,6 +623,7 @@
      */
     adopt: (nextState) => {
       if (!nextState || typeof nextState !== 'object') return state;
+      preflightMemo.clear();
       /*
        * Prolongation / new unlock: the server already returns the new
        * period. It is merged as-is (no client-side date arithmetic) and the
@@ -519,6 +649,7 @@
     reset: () => {
       state = null;
       pending = null;
+      preflightMemo.clear();
       window.dispatchEvent(new CustomEvent('cid:feature-access-changed', { detail: null }));
     },
     protectedFeatures: Object.freeze([])
@@ -559,28 +690,30 @@
   window.addEventListener('cid:admin-access-updated', () => {
     window.cidFeatureAccess.refresh().catch(() => {});
   });
+  // A new entitlement must never wait for the preflight memo to expire.
+  ['cid:feature-unlocked', 'cid:subscription-unlocked', 'cid:early-access-unlocked',
+    'cid:payment-validated'].forEach((name) => {
+    window.addEventListener(name, () => preflightMemo.clear());
+  });
   window.addEventListener('online', () => {
     window.cidFeatureAccess.refresh().catch(() => {});
   });
   window.addEventListener('cid:supabase-ready', () => {
-    window.cidFeatureAccess.refresh().catch(() => {});
+    // Reuses the startup answer when it was already live.
+    window.cidFeatureAccess.load().catch(() => {});
   });
   /*
    * No availability polling. Publications and anticipations only change at
    * the 16:00 UTC generation boundary, so the live state is re-read then.
-   * Returning to the app re-reads it only when the last live read is old
-   * (administrator revocations still propagate without a 30 s loop).
+   * Returning to the app does not trigger a read by itself.
    */
-  const RESUME_REFRESH_AFTER_MS = 15 * 60 * 1000;
   window.addEventListener('cid:programme-boundary', () => {
     window.cidFeatureAccess.refresh().catch(() => {});
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible'
-      && Date.now() - lastLiveLoadAt > RESUME_REFRESH_AFTER_MS) {
-      window.cidFeatureAccess.refresh().catch(() => {});
-    }
-  });
+  // No focus / visibility re-read (global network policy): the next
+  // navigation after NAVIGATION_REUSE_MS, an explicit action or the 16:00
+  // UTC boundary re-reads the access state.
+
 
   /*
    * Warm the catalogue after the current script/module batch has registered.

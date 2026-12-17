@@ -40,8 +40,9 @@
   async function sync() {
     try {
       await (
-        window.cidSiteConfig?.refresh?.()
-        || window.cidSiteConfig?.load?.()
+        // localStorage-first catalogue (network policy).
+        window.cidSiteConfig?.load?.()
+        || window.cidSiteConfig?.refresh?.()
       );
     } catch (_) {}
     emit();

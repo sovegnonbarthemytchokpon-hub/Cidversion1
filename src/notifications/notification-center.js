@@ -470,11 +470,11 @@
     updateBadge();
   }
 
-  async function refresh() {
+  async function refresh({ live = false } = {}) {
     const repository = window.cidNotificationRepository;
     if (!repository) return;
     try {
-      state.notifications = await repository.list();
+      state.notifications = await repository.list({ live });
       render();
       publishNotificationState();
     } catch (error) {
@@ -848,7 +848,12 @@
     if (!get('notificationsBtn') || !get('notificationCenter')) return;
     get('notificationsBtn').addEventListener('click', () => {
       if (state.isOpen) close();
-      else open();
+      else {
+        open();
+        // The only automatic-free trigger: a real click on the bell reads
+        // the account's notifications from Supabase.
+        refresh({ live: true });
+      }
     });
     get('markAllNotificationsRead')?.addEventListener('click', markAllRead);
     document.querySelectorAll('[data-notification-filter]').forEach(button => {
@@ -872,19 +877,9 @@
     repository?.isAdminRecipient?.().then((isAdmin) => {
       document.body.dataset.notificationAdmin = String(Boolean(isAdmin));
     }).catch(() => {});
-    repository?.subscribe(() => refresh())
-      .then((cleanup) => { state.realtimeCleanup = cleanup; })
-      .catch((error) => {
-        if (error?.message !== 'Connexion requise.') {
-          console.warn('Temps réel des notifications indisponible', error);
-        }
-      });
+    // No realtime subscription: the list is painted from localStorage and
+    // read again from Supabase when the user opens the notification centre.
     window.addEventListener('cid:auth-sync', () => {
-      state.realtimeCleanup?.();
-      state.realtimeCleanup = null;
-      repository?.subscribe(() => refresh())
-        .then((cleanup) => { state.realtimeCleanup = cleanup; })
-        .catch(() => {});
       refresh();
     });
     window.addEventListener('cid:language-change', () => {
@@ -892,7 +887,7 @@
       updateBadge();
     });
     window.cidNotifications = Object.freeze({
-      refresh,
+      refresh: () => refresh({ live: true }),
       open,
       close,
       markRead: (id) => window.cidNotificationRepository?.markRead(id),

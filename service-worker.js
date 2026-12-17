@@ -46,6 +46,7 @@ const URLS_TO_CACHE = [...new Set([
   '/src/shared/cache-lifecycle.js?cache-lifecycle-v54-auto-release',
   '/src/shared/translation.js?language-session-v5',
   '/src/shared/persistent-cache.js?persistent-cache-v41-cycle',
+  '/src/shared/network-policy.js?network-policy-v1',
   '/src/shared/display-settings.js?display-settings-v1',
   '/src/shared/component-runtime.js?component-runtime-v41-persistent-paint',
   '/src/shared/international-phone.js?dial-codes-v2-iso-profile',

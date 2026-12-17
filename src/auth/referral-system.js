@@ -475,18 +475,25 @@
   });
   window.addEventListener('cid:auth-sync', (event) => {
     const profile = event.detail || getProfile();
-    if (profile?.cid) {
-      syncState(profile.cid).catch(() => {});
-      ensureSupabaseReferralAccount(profile).catch(() => {});
-    }
+    const accountCode = codeOf(profile?.cid);
+    if (!accountCode) return;
+    /*
+     * Global network policy: the referral account is ensured once per
+     * 16:00 UTC cycle on this device (stored in localStorage), not on every
+     * sign-in restore, focus or tab switch.
+     */
+    const policyConfig = window.cidNetworkPolicy?.config;
+    const marker = `referral-ensured:${accountCode}`;
+    if (policyConfig?.read?.(marker) === true) return;
+    ensureSupabaseReferralAccount(profile)
+      .then((result) => { if (result) policyConfig?.write?.(marker, true); })
+      .catch(() => {});
   });
   window.addEventListener('cid:paid-conversion', (event) => {
     recordPaidConversion(event.detail || {}).catch(() => {});
   });
-  window.addEventListener('focus', () => syncState().catch(() => {}));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') syncState().catch(() => {});
-  });
+  // No focus / visibility re-sync (global network policy): the referral
+  // state is read again only through the explicit actions above.
 
   captureReferral();
   window.cidReferralSystem = {

@@ -253,11 +253,11 @@
   async function refreshSubscriptionCatalogue(snapshot) {
     const [config, featureAccess] = await Promise.all([
       safeSnapshotCall(
-        () => window.cidSiteConfig?.load?.({ force: true }),
+        () => window.cidSiteConfig?.load?.(),
         null
       ),
       safeSnapshotCall(
-        () => window.cidFeatureAccess?.load?.({ force: true }),
+        () => window.cidFeatureAccess?.load?.(),
         null
       )
     ]);
@@ -761,8 +761,8 @@
       ? selectedCountry
       : undefined;
     const [catalog, account, statistics, viewer, resultMetadata, publishedResultList, publicDrawNumberMemory, pendingResult, privateAssistant] = await Promise.all([
-      safeSnapshotCall(() => window.cidSiteConfig?.load?.({ force: true }), null),
-      safeSnapshotCall(() => window.cidFeatureAccess?.load?.({ force: true }), null),
+      safeSnapshotCall(() => window.cidSiteConfig?.load?.(), null),
+      safeSnapshotCall(() => window.cidFeatureAccess?.load?.(), null),
       safeSnapshotCall(() => invoke({ action: 'public-suggestions' }), null),
       safeSnapshotCall(() => invoke({ action: 'viewer-state' }), null),
       safeSnapshotCall(() => invoke({ action: 'result-metadata', countryCode }), null),

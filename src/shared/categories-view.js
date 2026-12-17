@@ -563,6 +563,15 @@
       categoriesView.style.display = 'none';
     }
     get('matrixCalcBtn')?.click();
+    // hideContentViews() marks the panel [hidden][aria-hidden="true"], which
+    // the section-isolation CSS turns into display:none !important. Clear
+    // both here too, so the view can never open as an empty surface even if
+    // the calculator script has not attached its own open handler.
+    if (panel) {
+      panel.hidden = false;
+      panel.setAttribute('aria-hidden', 'false');
+      panel.style.display = 'block';
+    }
     // A dedicated view can keep the scroll position of its previous visit on
     // mobile Safari. Always open Déchiffrement MT at the beginning of the page.
     if (panel) {
@@ -574,7 +583,7 @@
     rememberRoute('calculator');
     if (updateHistory) pushViewState('calculator');
     setTimeout(() => {
-      if (panel && panel.style.display !== 'block') {
+      if (panel && (panel.style.display !== 'block' || panel.hidden)) {
         showCategoriesView({ updateHistory: false });
       }
     }, 0);

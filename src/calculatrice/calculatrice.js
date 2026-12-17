@@ -848,156 +848,100 @@
     setStatus('10 numéros prêts. Déchiffrement avancé est prêt.');
   };
 
-  const renderPlus = (plus) => {
-    if (!plusOutput) return;
-    const calls = Array.isArray(plus?.calls) ? plus.calls : [];
-    const highProbabilityCalls = Array.isArray(plus?.highProbabilityCalls)
-      ? plus.highProbabilityCalls
-      : [];
-    plusOutput.innerHTML = '';
-
-    const heading = document.createElement('div');
-    heading.style.cssText = 'font-weight:900;color:#7A4700;margin-bottom:8px;';
-    heading.textContent = calls.length || highProbabilityCalls.length
-      ? 'Déchiffrement avancé — ' + calls.length + ' groupes les mieux classés (3 couples, 2 triplets, 1 quadruplet max)'
-      : 'Aucun croisement fort trouvé pour cette sélection.';
-    plusOutput.appendChild(heading);
-
-    if (highProbabilityCalls.length) {
-      const section = document.createElement('section');
-      section.style.cssText = 'display:grid;gap:6px;margin-top:10px;';
-      const sectionHeading = document.createElement('div');
-      sectionHeading.style.cssText = 'font-weight:900;color:#7A4700;';
-      sectionHeading.textContent = `Top candidats extérieurs fortement soutenus (${highProbabilityCalls.length})`;
-      section.appendChild(sectionHeading);
-      highProbabilityCalls.forEach((call) => {
-        const row = document.createElement('div');
-        row.style.cssText = 'padding:9px 10px;border-radius:8px;background:#fff4dc;border:1px solid rgba(171,103,0,0.3);color:#513100;font-weight:800;';
-        const callers = Array.isArray(call.callers) ? call.callers : [];
-        const methods = Array.isArray(call.methods) ? call.methods : [];
-        const methodLabels = {
-          'miroir-impair': 'Miroir impair',
-          kanta: 'Kanta',
-          'complement-90': 'Complément à 90',
-          'complement-99': 'Complément à 99',
-          intervalle: 'Intervalle',
-          multiplication: 'Multiplication',
-          addition: 'Addition',
-          soustraction: 'Soustraction'
-        };
-        const expressions = Array.isArray(call.expressions) ? call.expressions : [];
-        const support = Number(call.support) || callers.length;
-        const total = Number(call.matrixCount) || 10;
-        const percent = Number(call.supportPercent) || Math.round(support / total * 100);
-        const methodCount = Number(call.methodCount) || methods.length;
-        const repeatedRelations = Number(call.repeatedRelations) || expressions.length;
-        row.textContent = `${call.confidence || 'Forte correspondance'} : ${String(call.number || '').padStart(2, '0')} — appelé par ${callers.map((value) => String(value).padStart(2, '0')).join(' · ')} — appui ${support}/${total} (${percent} %), ${methodCount} méthode(s), ${repeatedRelations} relation(s)${methods.length ? ` · ${methods.map((method) => methodLabels[method] || method).join(', ')}` : ''}${expressions.length ? ` · ${expressions.join(' ; ')}` : ''}`;
-        section.appendChild(row);
-      });
-      plusOutput.appendChild(section);
+  /*
+   * Light result view: only COUPLÉ and TRIPLÉ rows. Each call keeps its
+   * numbers; formulas, scores and methods are not displayed.
+   */
+  const callValues = (call) => (
+    Array.isArray(call?.numbers)
+      ? call.numbers
+      : Array.isArray(call?.triplet)
+        ? call.triplet
+        : call?.caller != null && call?.called != null
+          ? [call.caller, call.called]
+          : []
+  );
+  const callKind = (call) => {
+    const label = String(call?.label || '').toLowerCase();
+    const size = callValues(call).length;
+    if (label.startsWith('couple') || (!label && size === 2)) return 'COUPLÉ';
+    if (label.startsWith('triplet') || (!label && size === 3)) return 'TRIPLÉ';
+    return '';
+  };
+  const buildPlusSection = (plus, { title = '', numbers = null } = {}) => {
+    const section = document.createElement('section');
+    section.className = 'matrix-calc-plus-result';
+    if (title) {
+      const heading = document.createElement('div');
+      heading.className = 'matrix-calc-plus-result__title';
+      heading.textContent = title;
+      section.appendChild(heading);
     }
-
-    const categories = [
-      { label: 'Couples', matches: (call) => call.label === 'Couple' },
-      { label: 'Triplets puissants', matches: (call) => call.label === 'Triplet puissant' },
-      { label: 'Triplets', matches: (call) => call.label === 'Triplet' },
-      { label: 'Quadruplets', matches: (call) => call.label === 'Quadruplet' },
-      {
-        label: 'Autres groupes',
-        matches: (call) => !['Couple', 'Triplet puissant', 'Triplet', 'Quadruplet'].includes(call.label)
-      }
-    ];
-    const groups = categories.map((category) => ({
-      label: category.label,
-      calls: calls.filter(category.matches)
-    })).filter((group) => group.calls.length);
-    const operationLabels = {
-      'miroir-impair': 'Miroir impair',
-      kanta: 'Kanta (+45 / -45)',
-      'complement-90': 'Complément à 90',
-      'complement-90-puissant': 'Triplet puissant — complément à 90',
-      'complement-99': 'Complément à 99',
-      intervalle: 'Intervalle',
-      multiplication: 'Multiplication',
-      addition: 'Addition',
-      soustraction: 'Soustraction',
-      hub: 'Correspondance croisée',
-      'coincidence-forte': 'Clé forte',
-      croisement: 'Convergence entre méthodes'
-    };
-
-    groups.forEach((group) => {
-      const section = document.createElement('section');
-      section.style.cssText = 'display:grid;gap:6px;margin-top:10px;';
-      const sectionHeading = document.createElement('div');
-      sectionHeading.style.cssText = 'font-weight:900;color:#513100;';
-      sectionHeading.textContent = group.label + ' (' + group.calls.length + ')';
-      section.appendChild(sectionHeading);
-
-      group.calls.forEach((call) => {
-        const row = document.createElement('div');
-        row.style.cssText = 'padding:8px 10px;border-radius:8px;background:#fff;border:1px solid rgba(171,103,0,0.16);color:#513100;font-weight:800;';
-        const values = Array.isArray(call.numbers)
-          ? call.numbers
-          : Array.isArray(call.triplet)
-            ? call.triplet
-            : call.caller != null && call.called != null
-              ? [call.caller, call.called]
-              : [];
-        const label = call.label || (
-          values.length === 2
-            ? 'Couple'
-            : values.length === 3
-              ? 'Triplet'
-              : values.length === 4
-                ? 'Quadruplet'
-                : values.length + ' numéros liés'
-        );
-        const formulas = Array.isArray(call.expressions)
-          ? call.expressions.filter(Boolean).join(' ; ')
-          : '';
-        const operation = operationLabels[call.operation] || '';
-        const explanation = formulas
-          ? ' — ' + (operation ? operation + ' : ' : '') + formulas
-          : '';
-        const methods = Array.isArray(call.methods) ? call.methods : [];
-        const methodSummary = methods.length
-          ? ' — Méthodes : ' + methods.map((method) => operationLabels[method] || method).join(', ')
-          : '';
-        const confidence = call.confidence ? call.confidence + ' · ' : '';
-        const sourceSupport = Number(call.supportCount) > 0
-          ? ', ' + call.supportCount + '/' + call.supportTotal + ' numéros sources'
-          : '';
-        const crossScore = Number(call.crossScore) > 0
-          ? ' — Score de convergence : ' + call.crossScore + ' (' + call.methodCount + ' méthodes, ' + call.evidenceCount + ' preuves, ' + call.inputSupport + ' numéros saisis' + sourceSupport + ')'
-          : '';
-        row.textContent = values.length
-          ? confidence + label + ' : ' + values.map((value) =>
-              String(value).padStart(2, '0')
-            ).join(' · ') + explanation + methodSummary + crossScore
-          : 'Groupe indisponible.';
-        section.appendChild(row);
-      });
-      plusOutput.appendChild(section);
+    if (Array.isArray(numbers) && numbers.length) {
+      const used = document.createElement('div');
+      used.className = 'matrix-calc-plus-result__numbers';
+      used.textContent = formatNumberList(numbers);
+      section.appendChild(used);
+    }
+    const seen = new Set();
+    const rows = [];
+    (Array.isArray(plus?.calls) ? plus.calls : []).forEach((call) => {
+      const kind = callKind(call);
+      const values = callValues(call).map((value) => String(value).padStart(2, '0'));
+      if (!kind || !values.length) return;
+      const key = `${kind}|${values.join('-')}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      rows.push({ kind, values });
     });
+    rows.sort((left, right) => (left.kind === right.kind ? 0 : left.kind === 'COUPLÉ' ? -1 : 1));
+    if (!plus) {
+      const empty = document.createElement('div');
+      empty.className = 'matrix-calc-plus-result__empty';
+      empty.textContent = 'Résultat indisponible pour le moment.';
+      section.appendChild(empty);
+      return section;
+    }
+    if (!rows.length) {
+      const empty = document.createElement('div');
+      empty.className = 'matrix-calc-plus-result__empty';
+      empty.textContent = 'Aucun COUPLÉ ni TRIPLÉ trouvé.';
+      section.appendChild(empty);
+      return section;
+    }
+    rows.forEach(({ kind, values }) => {
+      const row = document.createElement('div');
+      row.className = 'matrix-calc-plus-result__row';
+      const badge = document.createElement('b');
+      badge.textContent = kind;
+      const text = document.createElement('span');
+      text.textContent = values.join(' · ');
+      row.append(badge, text);
+      section.appendChild(row);
+    });
+    return section;
+  };
+
+  const renderPlus = (plus, options = {}) => {
+    if (!plusOutput) return;
+    plusOutput.innerHTML = '';
+    plusOutput.appendChild(buildPlusSection(plus, options));
+    plusOutput.style.display = 'block';
+  };
+
+  const appendPlusSection = (plus, options = {}) => {
+    if (!plusOutput) return;
+    plusOutput.appendChild(buildPlusSection(plus, options));
     plusOutput.style.display = 'block';
   };
 
   /*
-   * Déchiffrement avancé on the subscribed Tableaux, without typing their
-   * numbers again. Strictly gated: Déchiffrement MT access, Déchiffrement
-   * avancé active, and an active subscription (or the complete plan) on each
-   * Tableau read. Tableaux not covered are shown locked and never read.
+   * Subscribed Tableaux. Only the Tableaux covered by an active subscription
+   * (or the complete plan) are listed and read; Déchiffrement MT access and
+   * the Déchiffrement avancé rights are checked before any reading.
+   * Mode 1: each checked Tableau is deciphered on its own.
+   * Mode 2 (optional): the checked Tableaux are merged without duplicates.
    */
-  const PLUS_FEATURE_KEY = 'tableaux-dechiffrement-plus';
-  const plusFeatureIsActive = (access) => {
-    const rule = access?.rules?.find((item) => (
-      String(item?.feature_key || item?.featureKey || '').trim().toLowerCase()
-        === PLUS_FEATURE_KEY
-    ));
-    if (!rule || rule.enabled === false) return true;
-    return window.cidFeatureAccess?.has?.(PLUS_FEATURE_KEY) === true;
-  };
   const calculatorIsAllowed = () => (
     window.cidFeatureAccess?.has?.('calculatrice-matrice') === true
   );
@@ -1006,6 +950,8 @@
   let sourcesList = null;
   let sourcesButton = null;
   let sourcesStatus = null;
+  let mergeToggle = null;
+  let mergeLabel = null;
   const setSourcesStatus = (message, error = false) => {
     if (!sourcesStatus) return;
     sourcesStatus.textContent = message;
@@ -1015,18 +961,23 @@
     if (sourcesBox || !plusPanel) return sourcesBox;
     sourcesBox = document.createElement('div');
     sourcesBox.className = 'matrix-calc-plus-sources';
+    sourcesBox.hidden = true;
     sourcesBox.innerHTML = `
       <div class="matrix-calc-plus-sources__title">Mes tableaux abonnés</div>
-      <small class="matrix-calc-plus-sources__hint">Seuls les tableaux couverts par vos abonnements actifs (ou votre abonnement complet) sont lus. Leurs numéros sont regroupés sans doublon avec vos numéros saisis.</small>
-      <div class="matrix-calc-plus-sources__list" role="group" aria-label="Tableaux à analyser"></div>
+      <div class="matrix-calc-plus-sources__list" role="group" aria-label="Tableaux à déchiffrer"></div>
+      <label class="matrix-calc-plus-sources__merge" hidden>
+        <input type="checkbox" />
+        <span>Rassembler les tableaux cochés</span>
+      </label>
       <div class="matrix-calc-plus-sources__actions">
-        <button type="button" class="copy-button matrix-calc-action matrix-calc-plus-sources__run">Analyser mes tableaux</button>
+        <button type="button" class="copy-button matrix-calc-action matrix-calc-plus-sources__run">Déchiffrer mes tableaux</button>
         <span class="matrix-calc-plus-sources__status" role="status" aria-live="polite"></span>
       </div>`;
     sourcesList = sourcesBox.querySelector('.matrix-calc-plus-sources__list');
     sourcesButton = sourcesBox.querySelector('.matrix-calc-plus-sources__run');
     sourcesStatus = sourcesBox.querySelector('.matrix-calc-plus-sources__status');
-    // After the « Déchiffrement avancé » action row, before the results.
+    mergeLabel = sourcesBox.querySelector('.matrix-calc-plus-sources__merge');
+    mergeToggle = mergeLabel?.querySelector('input') || null;
     const actions = plusPanel.querySelector('.matrix-calc-plus-manual')?.nextElementSibling;
     if (actions && actions !== plusOutput && actions.parentNode) {
       actions.parentNode.insertBefore(sourcesBox, actions.nextSibling);
@@ -1036,9 +987,10 @@
       plusPanel.appendChild(sourcesBox);
     }
     sourcesButton.addEventListener('click', () => {
-      analyseSubscribedTableaux().catch((error) => {
-        console.warn('Lecture des tableaux abonnés impossible', error);
+      decipherSubscribedTableaux().catch((error) => {
+        console.warn('Déchiffrement des tableaux abonnés impossible', error);
         setSourcesStatus(error?.message || 'Lecture des tableaux impossible.', true);
+      }).finally(() => {
         if (sourcesButton) sourcesButton.disabled = false;
       });
     });
@@ -1060,96 +1012,112 @@
     try {
       result = await reader({ listOnly: true });
     } catch (_) {}
-    const sources = Array.isArray(result?.sources) ? result.sources : [];
+    // Tableaux not covered by an active subscription are not listed at all.
+    const sources = (Array.isArray(result?.sources) ? result.sources : [])
+      .filter((source) => source.allowed);
     sourcesList.innerHTML = '';
     sources.forEach((source) => {
       const label = document.createElement('label');
-      label.className = `matrix-calc-plus-source${source.allowed ? '' : ' is-locked'}`;
+      label.className = 'matrix-calc-plus-source';
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.value = source.featureKey;
-      box.disabled = !source.allowed;
-      box.checked = source.allowed && (firstPaint || previous.has(source.featureKey));
+      box.checked = firstPaint || previous.has(source.featureKey);
       const text = document.createElement('span');
-      const plans = Array.isArray(source.plans) && source.plans.length
-        ? ` · ${source.plans.join(', ')}`
-        : '';
-      text.textContent = source.allowed
-        ? `${source.label}${plans}`
-        : `${source.label} — abonnement requis`;
+      text.textContent = source.label;
       label.append(box, text);
       sourcesList.appendChild(label);
     });
-    const allowedCount = sources.filter((source) => source.allowed).length;
-    sourcesBox.hidden = false;
-    if (sourcesButton) sourcesButton.disabled = allowedCount === 0;
-    if (!result?.ok) {
-      setSourcesStatus(isOffline()
-        ? 'Hors ligne : abonnements vérifiés à la reconnexion.'
-        : 'Abonnements momentanément indisponibles.', true);
-    } else if (!allowedCount) {
-      setSourcesStatus('Aucun abonnement actif ne couvre un tableau.', true);
-    } else {
-      setSourcesStatus('');
-    }
+    sourcesBox.hidden = !sources.length;
+    if (mergeLabel) mergeLabel.hidden = sources.length < 2;
+    if (mergeToggle && sources.length < 2) mergeToggle.checked = false;
+    if (sourcesButton) sourcesButton.disabled = !sources.length;
+    setSourcesStatus('');
   };
 
-  const analyseSubscribedTableaux = async () => {
+  // Unique, sorted numbers taken from the field (typed, pasted or added).
+  const fieldNumbers = () => uniqueSortedNumbers(
+    extractNumberTokens(plusManualNumbers?.value || '')
+  ).numbers;
+
+  const decipherSubscribedTableaux = async () => {
     if (!sourcesButton) return;
     if (isOffline()) {
-      setSourcesStatus('Hors ligne : la lecture des tableaux nécessite une connexion.', true);
+      setSourcesStatus('Hors ligne : connexion nécessaire.', true);
       return;
     }
     sourcesButton.disabled = true;
-    setSourcesStatus('Vérification des abonnements…');
-    try {
-      const access = await Promise.resolve(window.cidFeatureAccess?.refresh?.()).catch(() => null);
-      if (!access || typeof access !== 'object') {
-        throw new Error('Configuration des accès indisponible.');
-      }
-      if (!calculatorIsAllowed()) {
-        throw new Error('Votre compte n’a pas accès à Déchiffrement MT.');
-      }
-      if (!plusFeatureIsActive(access)) {
-        throw new Error('Activez d’abord le Déchiffrement avancé pour analyser vos tableaux.');
-      }
-      const selected = new Set(
-        [...(sourcesList?.querySelectorAll('input:checked:not(:disabled)') || [])]
-          .map((box) => box.value)
-      );
-      if (!selected.size) {
-        throw new Error('Cochez au moins un tableau couvert par vos abonnements.');
-      }
-      const reader = window.cidTableauxNumbersForDechiffrement;
-      if (typeof reader !== 'function') {
-        throw new Error('Les tableaux ne sont pas encore chargés.');
-      }
-      setSourcesStatus('Lecture des tableaux autorisés…');
-      const result = await reader({ selected });
-      if (!result?.ok) {
-        throw new Error(result?.error || 'Lecture des tableaux impossible.');
-      }
-      // Display state follows the server answer: a Tableau the server no
-      // longer confirms becomes locked again.
-      renderTableauSources().catch(() => {});
-      const tableauNumbers = Array.isArray(result.numbers) ? result.numbers : [];
-      if (!tableauNumbers.length) {
-        throw new Error('Aucun numéro disponible dans les tableaux autorisés pour le moment.');
-      }
-      const manual = extractNumberTokens(plusManualNumbers?.value || '');
-      const merged = uniqueSortedNumbers([...manual, ...tableauNumbers]);
-      setManualNumbersValue(merged.numbers);
-      saveDraft();
-      const used = (result.sources || [])
-        .filter((source) => result.perSource?.[source.featureKey]?.length)
-        .map((source) => source.label);
-      setSourcesStatus(`${merged.numbers.length} numéros uniques (${used.join(', ')})${
-        result.stale ? ' — dernières données enregistrées' : ''
-      }. Analyse en cours…`);
-      plusButton?.click();
-    } finally {
-      sourcesButton.disabled = false;
+    setSourcesStatus('Vérification des accès…');
+    await Promise.resolve(window.cidFeatureAccess?.refresh?.()).catch(() => null);
+    if (!calculatorIsAllowed()) {
+      throw new Error('Votre compte n’a pas accès à Déchiffrement MT.');
     }
+    if (!await ensurePlusAccess(sourcesButton, setSourcesStatus)) return;
+    const selected = new Set(
+      [...(sourcesList?.querySelectorAll('input:checked') || [])].map((box) => box.value)
+    );
+    if (!selected.size) throw new Error('Cochez au moins un tableau.');
+    const reader = window.cidTableauxNumbersForDechiffrement;
+    if (typeof reader !== 'function') throw new Error('Les tableaux ne sont pas encore chargés.');
+
+    setSourcesStatus('Lecture des tableaux…');
+    // The reader re-checks every subscription (and the server online)
+    // and only returns the numbers of the Tableaux still covered.
+    const result = await reader({ selected });
+    renderTableauSources().catch(() => {});
+    if (!result?.ok) throw new Error(result?.error || 'Lecture des tableaux impossible.');
+    const sources = (result.sources || [])
+      .filter((source) => source.allowed && selected.has(source.featureKey));
+    const perSource = sources
+      .map((source) => ({
+        label: source.label,
+        numbers: uniqueSortedNumbers(result.perSource?.[source.featureKey] || []).numbers
+      }))
+      .filter((entry) => entry.numbers.length);
+    if (!perSource.length) throw new Error('Aucun numéro disponible sur ces tableaux.');
+
+    const operationEpoch = ++calculationEpoch;
+    const merge = Boolean(mergeToggle?.checked) && perSource.length > 1;
+    if (plusOutput) {
+      plusOutput.innerHTML = '';
+      plusOutput.style.display = 'none';
+    }
+
+    if (merge) {
+      // Mode 2: every checked Tableau + the numbers already in the field.
+      const merged = uniqueSortedNumbers([
+        ...fieldNumbers(),
+        ...perSource.flatMap((entry) => entry.numbers)
+      ]).numbers;
+      setManualNumbersValue(merged);
+      saveDraft();
+      setSourcesStatus('Déchiffrement en cours…');
+      const plus = await requestPlus(merged);
+      if (operationEpoch !== calculationEpoch) return;
+      renderPlus(plus, {
+        title: `Tableaux rassemblés (${perSource.map((entry) => entry.label).join(', ')})`,
+        numbers: merged
+      });
+      setSourcesStatus('Déchiffrement terminé.');
+      return;
+    }
+
+    // Mode 1: one deciphering per checked Tableau.
+    for (let index = 0; index < perSource.length; index += 1) {
+      const entry = perSource[index];
+      setSourcesStatus(`Déchiffrement ${index + 1}/${perSource.length}…`);
+      let plus = null;
+      try {
+        plus = await requestPlus(entry.numbers);
+      } catch (error) {
+        if (operationEpoch !== calculationEpoch) return;
+        appendPlusSection(null, { title: `${entry.label} — indisponible`, numbers: entry.numbers });
+        continue;
+      }
+      if (operationEpoch !== calculationEpoch) return;
+      appendPlusSection(plus, { title: entry.label, numbers: entry.numbers });
+    }
+    setSourcesStatus('Déchiffrement terminé.');
   };
 
   openButton?.addEventListener('click', () => {
@@ -1366,9 +1334,115 @@
     }
   });
 
+  /*
+   * Déchiffrement avancé rights: refreshes the access snapshot and runs the
+   * unlock confirmation when the feature is locked. Returns true when the
+   * user may decipher now.
+   */
+  const ensurePlusAccess = async (trigger, report) => {
+    const unlock = window.cidUnlockFeature;
+    if (typeof unlock !== 'function') {
+      throw new Error('Le service de déblocage est indisponible.');
+    }
+    const access = await Promise.resolve(
+      window.cidFeatureAccess?.refresh?.()
+    ).catch(() => null);
+    if (!access || typeof access !== 'object') {
+      throw new Error('Configuration des accès indisponible.');
+    }
+    const rule = access?.rules?.find((item) => (
+      String(item?.feature_key || item?.featureKey || '').trim().toLowerCase()
+        === 'tableaux-dechiffrement-plus'
+    ));
+    const activeRule = rule?.enabled === false ? null : rule;
+    if (!activeRule || window.cidFeatureAccess?.has?.('tableaux-dechiffrement-plus')) {
+      return true;
+    }
+    const decision = await requestPlusUnlockConfirmation({
+      rule: activeRule,
+      access,
+      trigger
+    });
+    if (decision?.buyTokens) {
+      const currency = decision.currency === 'stars' ? 'stars' : 'tokens';
+      const missing = Math.max(1, Math.trunc(Number(decision.missing) || 0));
+      window.cidOpenBalancePanel?.({
+        currency,
+        quantity: missing,
+        requiredTokens: currency === 'tokens'
+          ? Number(activeRule.required_tokens) || 0
+          : undefined,
+        currentTokens: currency === 'tokens'
+          ? Number(access.tokens) || 0
+          : undefined,
+        requiredStars: currency === 'stars'
+          ? Number(activeRule.required_stars) || 0
+          : undefined,
+        currentStars: currency === 'stars'
+          ? Number(access.stars) || 0
+          : undefined,
+        planSlug: 'tableaux-dechiffrement-plus',
+        planName: 'Déchiffrement avancé',
+        durationDays: Number(activeRule.duration_days) || 30,
+        returnToTableaux: true,
+        sectionId: 'dechiffrement-mt',
+        notice: `Il vous manque ${formatAccessAmount(missing)} ${
+          currency === 'tokens' ? 'jetons' : 'étoiles'
+        } pour utiliser le Déchiffrement avancé.`,
+        noticeKind: 'error'
+      });
+      report('Achetez les unités manquantes pour activer le service.', true);
+      return false;
+    }
+    if (!decision?.confirmed) {
+      report('Déblocage nécessaire.', true);
+      return false;
+    }
+    const unlocked = await unlock('tableaux-dechiffrement-plus', {
+      label: 'Déchiffrement avancé',
+      requiredTokens: Number(activeRule.required_tokens) || 0,
+      requiredStars: Number(activeRule.required_stars) || 0
+    });
+    if (!unlocked?.ok) {
+      report(unlocked?.error || 'Déblocage impossible.', true);
+      return false;
+    }
+    return true;
+  };
+
+  // Sends unique numbers to the server for the COUPLÉ / TRIPLÉ matches.
+  const requestPlus = async (numbers) => {
+    const parsed = typeof window.parseMatrixProgramme === 'function'
+      ? window.parseMatrixProgramme(input?.value || '')
+      : { records: [] };
+    const record = Array.isArray(parsed.records) ? parsed.records[0] : null;
+    const response = await window.invokeDechiffrement?.({
+      action: 'plus',
+      numbers: uniqueSortedNumbers(numbers).numbers,
+      name: record?.name || 'Matrice manuelle',
+      date: record?.date || undefined,
+      matrix: record?.matrix || undefined,
+      keyboard: record?.keyboard || undefined,
+      cerveau: record?.brain || undefined,
+      code: String(codeInput?.value || '').trim() || record?.code || undefined,
+      event: String(eventInput?.value || '').trim() || record?.event || undefined,
+      saveHistory: true
+    });
+    if (!response?.plus) {
+      throw new Error('Le serveur n’a pas retourné de résultat.');
+    }
+    return response.plus;
+  };
+
+  const plusErrorMessage = (error) => (
+    error?.name === 'DechiffrementTimeoutError'
+      ? 'Votre accès est actif. Le serveur ne répond pas ; réessayez plus tard.'
+      : error?.message || 'Déchiffrement avancé indisponible.'
+  );
+
   plusButton?.addEventListener('click', async () => {
     if (isOffline()) {
-      setPlusStatus('Hors ligne : le Déchiffrement avancé nécessite une connexion.', true);
+      setPlusStatus('Hors ligne : connexion nécessaire.', true);
       return;
     }
     const operationEpoch = ++calculationEpoch;
@@ -1377,113 +1451,18 @@
     try {
       const selectedNumbers = readManualPlusNumbers();
       if (!selectedNumbers) {
-        throw new Error('Saisissez les numéros à analyser, ou calculez la Matrice pour préremplir automatiquement les 10 numéros.');
+        throw new Error('Saisissez ou collez vos numéros.');
       }
-      setPlusStatus('Vérification du déblocage…');
-      const unlock = window.cidUnlockFeature;
-      if (typeof unlock !== 'function') {
-        throw new Error('Le service de déblocage est indisponible.');
-      }
-      const access = await Promise.resolve(
-        window.cidFeatureAccess?.refresh?.()
-      ).catch(() => null);
-      if (!access || typeof access !== 'object') {
-        throw new Error('Configuration des accès indisponible.');
-      }
-      const rule = access?.rules?.find((item) => (
-        String(item?.feature_key || item?.featureKey || '').trim().toLowerCase()
-          === 'tableaux-dechiffrement-plus'
-      ));
-      const activeRule = rule?.enabled === false ? null : rule;
-      if (activeRule && !window.cidFeatureAccess?.has?.(
-        'tableaux-dechiffrement-plus'
-      )) {
-        const decision = await requestPlusUnlockConfirmation({
-          rule: activeRule,
-          access,
-          trigger: plusButton
-        });
-        if (decision?.buyTokens) {
-          const currency = decision.currency === 'stars' ? 'stars' : 'tokens';
-          const missing = Math.max(1, Math.trunc(Number(decision.missing) || 0));
-          window.cidOpenBalancePanel?.({
-            currency,
-            quantity: missing,
-            requiredTokens: currency === 'tokens'
-              ? Number(activeRule.required_tokens) || 0
-              : undefined,
-            currentTokens: currency === 'tokens'
-              ? Number(access.tokens) || 0
-              : undefined,
-            requiredStars: currency === 'stars'
-              ? Number(activeRule.required_stars) || 0
-              : undefined,
-            currentStars: currency === 'stars'
-              ? Number(access.stars) || 0
-              : undefined,
-            planSlug: 'tableaux-dechiffrement-plus',
-            planName: 'Déchiffrement avancé',
-            durationDays: Number(activeRule.duration_days) || 30,
-            returnToTableaux: true,
-            sectionId: 'dechiffrement-mt',
-            notice: `Il vous manque ${formatAccessAmount(missing)} ${
-              currency === 'tokens' ? 'jetons' : 'étoiles'
-            } pour utiliser le Déchiffrement avancé.`,
-            noticeKind: 'error'
-          });
-          setPlusStatus('Achetez les unités manquantes pour activer le service.', true);
-          return;
-        }
-        if (!decision?.confirmed) {
-          setPlusStatus('Déblocage nécessaire pour utiliser cette analyse.', true);
-          return;
-        }
-
-        const unlocked = await unlock(
-          'tableaux-dechiffrement-plus',
-          {
-            label: 'Déchiffrement avancé',
-            requiredTokens: Number(activeRule.required_tokens) || 0,
-            requiredStars: Number(activeRule.required_stars) || 0
-          }
-        );
-        if (!unlocked?.ok) {
-          setPlusStatus(
-            unlocked?.error || 'Déblocage impossible.',
-            true
-          );
-          return;
-        }
-      }
-
-      const parsed = typeof window.parseMatrixProgramme === 'function'
-        ? window.parseMatrixProgramme(input?.value || '')
-        : { records: [] };
-      const record = Array.isArray(parsed.records) ? parsed.records[0] : null;
-      const response = await window.invokeDechiffrement?.({
-        action: 'plus',
-        numbers: selectedNumbers,
-        name: record?.name || 'Matrice manuelle',
-        date: record?.date || undefined,
-        matrix: record?.matrix || undefined,
-        keyboard: record?.keyboard || undefined,
-        cerveau: record?.brain || undefined,
-        code: String(codeInput?.value || '').trim() || record?.code || undefined,
-        event: String(eventInput?.value || '').trim() || record?.event || undefined,
-        saveHistory: true
-      });
-      if (!response?.plus) {
-        throw new Error('Le serveur Déchiffrement avancé n’a pas retourné d’analyse.');
-      }
+      setPlusStatus('Vérification des accès…');
+      if (!await ensurePlusAccess(plusButton, setPlusStatus)) return;
+      setPlusStatus('Déchiffrement en cours…');
+      const plus = await requestPlus(selectedNumbers);
       if (operationEpoch !== calculationEpoch) return;
-      renderPlus(response.plus);
-      setPlusStatus('Déchiffrement avancé terminé.');
+      renderPlus(plus);
+      setPlusStatus('Déchiffrement terminé.');
     } catch (error) {
       console.warn('Analyse Déchiffrement avancé impossible', error);
-      const message = error?.name === 'DechiffrementTimeoutError'
-        ? 'Votre accès est bien actif : aucun nouvel achat n’est nécessaire. Le serveur de calcul avancé ne répond pas actuellement ; réessayez plus tard.'
-        : error?.message || 'Déchiffrement avancé indisponible.';
-      setPlusStatus(message, true);
+      setPlusStatus(plusErrorMessage(error), true);
     } finally {
       plusButton.disabled = false;
     }

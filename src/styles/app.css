@@ -25386,3 +25386,132 @@ body[data-cid-dedicated-view] #anticipationViewMount .anticipation-cross-canonic
     backdrop-filter: none !important;
   }
 }
+
+/* ==========================================================================
+   Historique · Tableaux — same card as the live Tableaux publication
+   (final authority, every Tableau and every archive kind).
+   --------------------------------------------------------------------------
+   Each archive entry is the live portfolio clone at the full width of the
+   mobile container: no side rail padding, no peeking reduction, the same
+   inner gutter, title size and value sizes as #tableauxViewContainer.
+   The outline keeps each module's own colour (bordeaux Universelle, violet
+   Intuition, black Oracle, gold Balsa/Stand-by, blue LNB, custom colours
+   for created programmes) through --cid-history-module-color.
+   ========================================================================== */
+html body #historyViewMount .cid-publication-history__header {
+  width: 100% !important;
+  max-width: 760px !important;
+  margin: 0 auto 10px !important;
+}
+html body #historyViewMount .cid-publication-history__track {
+  gap: 10px !important;
+  padding: 4px 0 16px !important;
+  scroll-padding-inline: 0 !important;
+  scroll-snap-type: x mandatory !important;
+}
+html body #historyViewMount .cid-publication-history__track > .cid-publication-history__card,
+html body #historyViewMount .cid-publication-history__track > .cid-publication-history__card.is-tableau {
+  flex: 0 0 100% !important;
+  width: 100% !important;
+  max-width: 760px !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  scroll-snap-align: center !important;
+  border: 2px solid var(--cid-history-module-color, var(--cid-history-module-fallback, #fdba74)) !important;
+  border-radius: 16px !important;
+}
+@media (min-width: 780px) {
+  html body #historyViewMount .cid-publication-history__track {
+    padding-inline: max(0px, calc((100% - 760px) / 2)) !important;
+  }
+  html body #historyViewMount .cid-publication-history__track > .cid-publication-history__card,
+  html body #historyViewMount .cid-publication-history__track > .cid-publication-history__card.is-tableau {
+    flex-basis: 760px !important;
+    width: 760px !important;
+  }
+}
+html body #historyViewMount .cid-publication-history__card.is-tableau .cid-publication-history__post-header {
+  padding: 12px 12px 8px !important;
+}
+html body #historyViewMount .cid-publication-history__card.is-tableau .cid-publication-history__tableau-mount {
+  padding: 8px 0 0 !important;
+  margin: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+/* Key and cross cards: same clipping box as the live cards. */
+html body #historyViewMount .cid-publication-history__tableau-clone > .container {
+  overflow: hidden !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+/* Titles (« croix universelle », « croix intuition »…): live type scale;
+   a title that still does not fit wraps between words, never clipped. */
+html body #historyViewMount .cid-publication-history__tableau-clone .container .title-text {
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  word-break: keep-all !important;
+  overflow-wrap: normal !important;
+  hyphens: none !important;
+  text-overflow: clip !important;
+  letter-spacing: -.01em !important;
+  font-size: clamp(11px, 3.5vw, 21px) !important;
+  line-height: 1.2 !important;
+}
+@supports (container-type: inline-size) {
+  html body #historyViewMount .cid-publication-history__tableau-clone > .container {
+    container-type: inline-size;
+  }
+  html body #historyViewMount .cid-publication-history__tableau-clone > .container .title-text {
+    font-size: clamp(10px, 8.4cqi, 22px) !important;
+  }
+}
+/* Dates wrap like the live cross card instead of being cut. */
+html body #historyViewMount .cid-publication-history__tableau-clone .container .date {
+  max-width: 100% !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  overflow-wrap: anywhere !important;
+}
+html body #historyViewMount .cid-publication-history__tableau-clone .table-container th {
+  letter-spacing: -.01em !important;
+}
+@media (max-width: 768px) {
+  html body #historyViewMount .cid-publication-history__tableau-clone > .container:nth-child(2) .date {
+    font-size: 11px !important;
+  }
+  html body #historyViewMount .cid-publication-history__tableau-clone .cross {
+    --cross-number-box: 32px !important;
+  }
+  html body #historyViewMount .cid-publication-history__tableau-clone .cross-number {
+    font-size: 32px !important;
+    line-height: 32px !important;
+  }
+}
+@media (max-width: 560px) {
+  html body #historyViewMount .cid-publication-history__tableau-clone > .container:nth-child(-n + 2) .key-info p,
+  html body #historyViewMount .cid-publication-history__tableau-clone > .container:nth-child(-n + 2) .key-info p > * {
+    font-size: 8px !important;
+    line-height: 1.3 !important;
+  }
+}
+@media (max-width: 380px) {
+  html body #historyViewMount .cid-publication-history__track > .cid-publication-history__card,
+  html body #historyViewMount .cid-publication-history__track > .cid-publication-history__card.is-tableau {
+    flex-basis: 100% !important;
+    width: 100% !important;
+    border-radius: 14px !important;
+  }
+}
+
+/* Two-digit cross values stay whole: centred on their anchor, never cut. */
+html body #historyViewMount .cid-publication-history__tableau-clone .cross-number {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+}

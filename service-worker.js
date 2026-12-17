@@ -7,7 +7,7 @@
 //    purges every older cidmap-cache-* entry (old HTML, JS, CSS, visuals).
 // The same stamp is written into /src/shared/cache-lifecycle.js.
 const CIDMAP_RELEASE = 'dev';
-const SW_VERSION = `v62-anticipe-home-card-${CIDMAP_RELEASE}`;
+const SW_VERSION = `v63-release-cache-first-${CIDMAP_RELEASE}`;
 const CACHE_NAME = `cidmap-cache-${SW_VERSION}`;
 const DOCUMENT_NETWORK_TIMEOUT_MS = 3500;
 const NETWORK_TIMEOUT_MS = 1400;
@@ -275,9 +275,74 @@ async function matchAcrossCaches(request, options = {}) {
   return undefined;
 }
 
+/*
+ * Release-consistent cache.
+ * Every response this worker downloads itself is stored with the release id
+ * of the worker (X-Cidmap-Release). An index.html is only tagged when its
+ * own <meta name="cidmap-release"> matches: a page from a newer deployment
+ * is never mixed into this release. Copies inherited from an older cache keep
+ * their old tag, so they are never served cache-first.
+ * Tagged files are served from the cache immediately: the installed app opens
+ * without waiting for the network, even on a weak connection. A new
+ * deployment changes this file (stamped release id), which installs a new
+ * worker, refreshes every file and reloads the page once.
+ */
+const RELEASE_HEADER = 'X-Cidmap-Release';
+// Local development ('dev') never serves code cache-first: edits must show.
+const RELEASE_CACHE_FIRST = CIDMAP_RELEASE !== 'dev';
+// Set when the network returned an index.html of another deployment: code is
+// then read network-first (previous behaviour) until the new worker takes over.
+let releaseMismatch = false;
+
+function isCurrentRelease(response) {
+  return Boolean(RELEASE_CACHE_FIRST && response
+    && response.headers.get(RELEASE_HEADER) === CIDMAP_RELEASE);
+}
+
+async function htmlRelease(response) {
+  try {
+    const text = await response.clone().text();
+    return (text.match(/<meta name="cidmap-release" content="([^"]*)"/) || [])[1] || '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function isHtmlResponse(response) {
+  return /text\/html/i.test(response?.headers?.get('Content-Type') || '');
+}
+
+async function taggedResponse(response) {
+  // A newer deployment is online: what the network returns now may belong
+  // to it, so it is stored untagged (never served cache-first here).
+  if (releaseMismatch) return response.clone();
+  if (isHtmlResponse(response)) {
+    const release = await htmlRelease(response);
+    if (release !== CIDMAP_RELEASE) {
+      if (release) noteReleaseMismatch();
+      return response.clone();
+    }
+  }
+  const headers = new Headers(response.headers);
+  headers.set(RELEASE_HEADER, CIDMAP_RELEASE);
+  const body = await response.clone().arrayBuffer();
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
+}
+
+function noteReleaseMismatch() {
+  if (releaseMismatch) return;
+  releaseMismatch = true;
+  // A newer deployment is online: fetch its worker now.
+  self.registration.update().catch(() => {});
+}
+
 async function saveResponse(cache, request, response) {
   if (isCacheableResponse(response)) {
-    try { await cache.put(request, response.clone()); } catch (_) {}
+    try { await cache.put(request, await taggedResponse(response)); } catch (_) {}
   }
   return response;
 }
@@ -456,8 +521,43 @@ self.addEventListener('message', (event) => {
 /* Documents are network-first: an installed app always opens the latest
  * index.html (and therefore the latest versioned assets). The cached copy
  * is only used offline or when the network is too slow. */
+const SHELL_DOCUMENT_PATHS = new Set(['/', '/index.html']);
+function shellDocumentKey() {
+  return new Request(new URL('/index.html', self.location.origin).href);
+}
+
+/* Background check of the shell served from the cache: same release ->
+ * the copy is refreshed; another release -> the new worker is fetched (the
+ * page then reloads once on the new version, see pwa-register.js). */
+async function revalidateShellDocument(event, cache) {
+  let response = null;
+  try { response = await event.preloadResponse; } catch (_) { response = null; }
+  try {
+    if (!response) {
+      response = await fetchWithTimeout(shellDocumentKey(), { cache: 'no-store' }, INSTALL_NETWORK_TIMEOUT_MS);
+    }
+  } catch (_) {
+    return;
+  }
+  if (!isCacheableResponse(response) || !isHtmlResponse(response)) return;
+  const release = await htmlRelease(response);
+  if (release === CIDMAP_RELEASE) {
+    await saveResponse(cache, shellDocumentKey(), response);
+  } else if (release) {
+    noteReleaseMismatch();
+  }
+}
+
 async function respondToDocument(event, cache) {
   const request = event.request;
+  const path = new URL(request.url).pathname;
+  if (RELEASE_CACHE_FIRST && !releaseMismatch && SHELL_DOCUMENT_PATHS.has(path)) {
+    const shell = await cache.match(shellDocumentKey());
+    if (isCurrentRelease(shell)) {
+      event.waitUntil(revalidateShellDocument(event, cache).catch(() => {}));
+      return shell;
+    }
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DOCUMENT_NETWORK_TIMEOUT_MS);
   try {
@@ -467,11 +567,8 @@ async function respondToDocument(event, cache) {
       const copy = response.clone();
       event.waitUntil((async () => {
         try {
-          await cache.put(request, copy.clone());
-          const url = new URL(request.url);
-          if (url.pathname === '/' || url.pathname === '/index.html') {
-            await cache.put(new Request(new URL('/index.html', self.location.origin)), copy);
-          }
+          await saveResponse(cache, request, copy);
+          if (SHELL_DOCUMENT_PATHS.has(path)) await saveResponse(cache, shellDocumentKey(), copy);
         } catch (_) {}
       })());
       return response;
@@ -553,6 +650,11 @@ self.addEventListener('fetch', (event) => {
     }
 
     if (isCode) {
+      // Same release as the page: answer at once from the cache.
+      if (!releaseMismatch) {
+        const current = await cache.match(request);
+        if (isCurrentRelease(current)) return current;
+      }
       try {
         // 'no-cache' revalidates with the server (304 when unchanged), so the
         // network-first path stays light.

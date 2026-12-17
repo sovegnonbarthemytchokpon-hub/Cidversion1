@@ -20,6 +20,7 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = ['service-worker.js', 'src/shared/cache-lifecycle.js'];
 const PATTERN = /const CIDMAP_RELEASE = '[^']*';/;
+const HTML_PATTERN = /<meta name="cidmap-release" content="[^"]*">/;
 
 function releaseId() {
   const commit = String(process.env.COMMIT_REF || '').slice(0, 10);
@@ -39,6 +40,20 @@ try {
     }
     await writeFile(file, source.replace(PATTERN, `const CIDMAP_RELEASE = '${id}';`));
     console.log(`[stamp-release] ${relative} -> ${id}`);
+  }
+  /*
+   * The same id is written into index.html. The worker serves the app shell
+   * and its code from the cache only when the cached index.html carries its
+   * own release id, so an installed app opens instantly (even on a weak
+   * connection) without ever mixing files from two deployments.
+   */
+  const htmlFile = path.join(root, 'index.html');
+  const html = await readFile(htmlFile, 'utf8');
+  if (HTML_PATTERN.test(html)) {
+    await writeFile(htmlFile, html.replace(HTML_PATTERN, `<meta name="cidmap-release" content="${id}">`));
+    console.log(`[stamp-release] index.html -> ${id}`);
+  } else {
+    console.warn('[stamp-release] release meta not found in index.html, left unchanged');
   }
 } catch (error) {
   console.warn('[stamp-release] skipped:', error?.message || error);
